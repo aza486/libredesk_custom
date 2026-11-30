@@ -15,7 +15,6 @@ const props = defineProps({
   scope: String,
   scopeId: { type: Number, default: 0 },
   scopeName: String,
-  unfiledLabel: String,
   addLabel: {type:String,default:"Ordner / Filter hinzufügen"}
 })
 const route = useRoute()
@@ -84,10 +83,6 @@ function navigate(folder) {
     props.scope === 'personal' ? 'personal-inbox' : props.scope === 'team' ? 'team-inbox' : 'inbox'
   router.push({ name, params, query })
 }
-function showUnfiled() {
- if (props.scope === 'service_mail') router.push({name:'inbox',params:{type:'service-mails'},query:{folder:'-1',folderName:props.unfiledLabel}})
- else router.push({name:'inbox',params:{type:'customer-redistributed-unfiled'},query:{}})
-}
 function edit(folder = null) {
   selected.value = folder
   open.value = true
@@ -134,12 +129,6 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <SidebarMenuSubItem v-if="['redistributed', 'service_mail'].includes(scope)">
-    <SidebarMenuButton size="sm" :is-active="scope === 'service_mail' ? isCurrentScope() && route.query.folder === '-1' : route.params.type === 'customer-redistributed-unfiled'" @click="showUnfiled">
-      <span class="min-w-0 truncate">{{ unfiledLabel }}</span>
-      <Badge variant="outline" class="ml-auto shrink-0 tabular-nums bg-background px-1.5 py-0 font-medium">{{ counts[-1] || 0 }}</Badge>
-    </SidebarMenuButton>
-  </SidebarMenuSubItem>
   <SidebarMenuSubItem
     v-for="(folder, index) in folders"
     :key="folder.id"

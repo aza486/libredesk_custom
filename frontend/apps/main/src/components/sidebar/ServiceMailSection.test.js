@@ -90,16 +90,18 @@ afterEach(() => {
   app.unmount()
   document.documentElement.classList.remove('dark')
 })
-test('shows the total once in the expanded all row and preserves navigation', async () => {
+test('keeps the all row selectable without a count, including after count updates', async () => {
   const main = host.querySelector('section > li')
   expect(main).not.toBeNull()
   expect(main.firstElementChild.textContent).toContain('Service-Mails')
   expect(main.firstElementChild.querySelector('.tabular-nums')).toBeNull()
-  expect(main.querySelector('ul .tabular-nums').textContent).toBe('125')
+  expect(main.querySelector('.tabular-nums')).toBeNull()
   expect(main.querySelector('ul [data-scope="service_mail"]').dataset.scopeId).toBe('0')
   const all = [...main.querySelectorAll('button')].find((b) =>
     b.textContent.includes('Alle Service-Mails')
   )
+  mocks.route.query = { folder: '11', folderName: 'Reklas' }
+  await nextTick()
   all.click()
   expect(mocks.push).toHaveBeenCalledWith({
     name: 'inbox',
@@ -108,16 +110,14 @@ test('shows the total once in the expanded all row and preserves navigation', as
   })
   props.count = 126
   await nextTick()
-  expect(main.querySelector('ul .tabular-nums').textContent).toBe('126')
-  expect(main.querySelectorAll('.tabular-nums')).toHaveLength(1)
+  expect(main.querySelector('.tabular-nums')).toBeNull()
+  expect(all.textContent.trim()).toBe('Alle Service-Mails')
 })
 test('keeps shared theme tokens and navigation structure in light and dark mode', async () => {
   for (const dark of [false, true]) {
     document.documentElement.classList.toggle('dark', dark)
     await nextTick()
-    const badge = host.querySelector('.tabular-nums')
-    expect(badge.classList.contains('bg-background')).toBe(true)
-    expect(badge.classList.contains('shrink-0')).toBe(true)
+    expect(host.querySelector('.tabular-nums')).toBeNull()
     expect(host.querySelector('ul button span').classList.contains('truncate')).toBe(true)
     mocks.open.value = false
     await nextTick()
@@ -168,6 +168,5 @@ test('collapsed uses the existing green dot for positive counts and no numerical
   mocks.open.value = true
   await nextTick()
   expect(header.querySelector('.bg-success')).toBeNull()
-  expect(host.querySelectorAll('.tabular-nums')).toHaveLength(1)
-  expect(host.querySelector('ul .tabular-nums').textContent).toBe('193')
+  expect(host.querySelector('.tabular-nums')).toBeNull()
 })

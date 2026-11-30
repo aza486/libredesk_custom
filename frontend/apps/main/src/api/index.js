@@ -739,6 +739,10 @@ const reorderSidebarFolders = (scope, id, ids) => http.put(`${folderBase(scope, 
 const getSidebarFolderConversations = (scope, id, folderID, params) => http.get(`${folderBase(scope, id)}/${folderID}/conversations`, { params })
 
 export default {
+  getEmployeeFavorites: () => http.get('/api/v1/agents/me/favorites'),
+  setEmployeeFavorite: (id, selected) => selected
+    ? http.put(`/api/v1/agents/me/favorites/${id}`)
+    : http.delete(`/api/v1/agents/me/favorites/${id}`),
  uploadMessageTemplateAttachment, discardMessageTemplateAttachment, applyMessageTemplate,
  listMessageTemplates, getMessageTemplate, createMessageTemplate, updateMessageTemplate, deleteMessageTemplate,
  getSidebarFolders, getSidebarFolderCounts, createSidebarFolder, updateSidebarFolder, deleteSidebarFolder, reorderSidebarFolders, getSidebarFolderConversations,

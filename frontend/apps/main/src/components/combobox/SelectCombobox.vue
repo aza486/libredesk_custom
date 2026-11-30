@@ -112,7 +112,8 @@
 
 <script setup>
 import { computed } from 'vue'
-import { useStorage } from '@vueuse/core'
+import { storeToRefs } from 'pinia'
+import { useEmployeeFavoritesStore } from '@/stores/employeeFavorites'
 import { Avatar, AvatarImage, AvatarFallback } from '@shared-ui/components/ui/avatar'
 import ComboBox from '@shared-ui/components/ui/combobox/ComboBox.vue'
 import StatusDot from '@shared-ui/components/StatusDot.vue'
@@ -120,10 +121,9 @@ import { useUserStore } from '@/stores/user'
 import { useI18n } from 'vue-i18n'
 const { t } = useI18n()
 const userStore = useUserStore()
-const favoriteAgents = useStorage(
-  'favoriteAgents',
-  []
-)
+const favoritesStore = useEmployeeFavoritesStore()
+const { favoriteAgents } = storeToRefs(favoritesStore)
+const { toggleFavorite } = favoritesStore
 
 const props = defineProps({
   modelValue: [String, Number, Object],
@@ -177,16 +177,5 @@ const isCurrentUser = (item) => {
 }
 
 defineEmits(['update:modelValue', 'select'])
-const toggleFavorite = (userId) => {
-
-  const id = String(userId)
-
-  if (favoriteAgents.value.includes(id)) {
-    favoriteAgents.value =
-      favoriteAgents.value.filter(fav => fav !== id)
-  } else {
-    favoriteAgents.value.push(id)
-  }
-}
 
 </script>

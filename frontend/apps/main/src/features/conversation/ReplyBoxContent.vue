@@ -175,6 +175,7 @@
 </template>
 
 <script setup>
+import { useEmployeeFavoritesStore } from '@/stores/employeeFavorites'
 import { ref, computed, nextTick, watch } from 'vue'
 import { EMITTER_EVENTS } from '@main/constants/emitterEvents.js'
 import { MACRO_CONTEXT } from '@main/constants/conversation'
@@ -208,6 +209,7 @@ const textContent = defineModel('textContent', { default: '' })
 const mentions = defineModel('mentions', { default: () => [] })
 const macroStore = useMacroStore()
 const usersStore = useUsersStore()
+const favoritesStore = useEmployeeFavoritesStore()
 const selectedTemplateId = defineModel('selectedTemplateId', { default: null })
 
 // Get suggestions for the mention dropdown
@@ -221,7 +223,7 @@ const getSuggestions = async (query) => {
 
   const q = query.toLowerCase()
 
-  const favoriteAgents = JSON.parse(localStorage.getItem('favoriteAgents') || '[]')
+  const favoriteAgents = favoritesStore.favoriteAgents
 
   const users = usersStore.users
     .filter((u) => u.enabled && u.type !== 'ai_assistant')

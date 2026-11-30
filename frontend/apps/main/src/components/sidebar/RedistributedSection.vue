@@ -14,7 +14,6 @@ import {
   SidebarMenuSub,
   SidebarMenuSubItem
 } from '@shared-ui/components/ui/sidebar'
-import SidebarCountBadge from './SidebarCountBadge.vue'
 import SidebarFolders from './SidebarFolders.vue'
 
 defineProps({ count: { type: Number, default: 0 } })
@@ -55,14 +54,12 @@ function showAll() {
               @click="showAll"
             >
               <span class="min-w-0 truncate">{{ t('conversation.routing.allRedistributed') }}</span>
-              <SidebarCountBadge v-if="open" :count="count" />
             </SidebarMenuButton>
           </SidebarMenuSubItem>
           <SidebarFolders
             scope="redistributed"
             :scope-id="0"
             :scope-name="t('conversation.routing.redistributed')"
-            :unfiled-label="t('conversation.routing.withoutFolder')"
             :add-label="t('conversation.routing.addFolder')"
           />
         </SidebarMenuSub>

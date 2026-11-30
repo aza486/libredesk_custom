@@ -164,10 +164,9 @@ test('keeps full folder counts after realtime refresh and allows the label to sh
   )
 })
 
-test('redistributed exposes unfiled counts and keeps custom folder navigation in its own scope', async () => {
+test('redistributed hides the unfiled row and keeps custom folder counts and navigation', async () => {
   props.scope = 'redistributed'
   props.scopeId = 0
-  props.unfiledLabel = 'Ohne Ordner'
   props.addLabel = 'Ordner / Filter hinzufügen'
   mocks.route.params = { type: 'customer-redistributed' }
   await flush()
@@ -176,10 +175,10 @@ test('redistributed exposes unfiled counts and keeps custom folder navigation in
   await flush()
   expect(mocks.api.getSidebarFolders).toHaveBeenLastCalledWith('redistributed', 0)
   const buttons = () => [...host.querySelectorAll('button')]
-  const unfiled = buttons().find((b) => b.textContent.includes('Ohne Ordner'))
-  expect(unfiled.textContent).toContain('4')
-  unfiled.click()
-  expect(mocks.push).toHaveBeenLastCalledWith({ name: 'inbox', params: { type: 'customer-redistributed-unfiled' }, query: {} })
+  expect(host.textContent).not.toContain('Ohne Ordner')
+  expect(host.querySelectorAll('li')).toHaveLength(3)
+  expect(host.querySelector('[aria-label="Alle Reklas bearbeiten"]').nextElementSibling.textContent).toBe('8')
+  expect(host.querySelector('[aria-label="Ohne Badge bearbeiten"]').nextElementSibling).toBeNull()
   buttons().find((b) => b.textContent.includes('Alle Reklas')).click()
   expect(mocks.push).toHaveBeenLastCalledWith({ name: 'inbox', params: { type: 'customer-redistributed' }, query: { folder: '11', folderName: 'Alle Reklas' } })
   mocks.route.query = { folder: '11' }
@@ -190,10 +189,9 @@ test('redistributed exposes unfiled counts and keeps custom folder navigation in
 })
 
 
-test('service mails retain all, exclusive folders and an unfiled route in their own scope', async () => {
+test('service mails hide the unfiled row and retain folder counts, navigation and existing routes', async () => {
   props.scope = 'service_mail'
   props.scopeId = 0
-  props.unfiledLabel = 'Ohne Ordner'
   mocks.route.params = { type: 'service-mails' }
   mocks.route.query = { folder: '-1', folderName: 'Ohne Ordner' }
   await flush()
@@ -202,8 +200,25 @@ test('service mails retain all, exclusive folders and an unfiled route in their 
   expect(mocks.push).not.toHaveBeenCalled()
   expect(mocks.api.getSidebarFolders).toHaveBeenLastCalledWith('service_mail', 0)
   const buttons = [...host.querySelectorAll('button')]
-  buttons.find((b) => b.textContent.includes('Ohne Ordner')).click()
-  expect(mocks.push).toHaveBeenLastCalledWith({ name: 'inbox', params: { type: 'service-mails' }, query: { folder: '-1', folderName: 'Ohne Ordner' } })
+  expect(host.textContent).not.toContain('Ohne Ordner')
+  expect(host.querySelectorAll('li')).toHaveLength(3)
+  expect(host.querySelector('[aria-label="Alle Reklas bearbeiten"]').nextElementSibling.textContent).toBe('125')
+  expect(host.querySelector('[aria-label="Ohne Badge bearbeiten"]').nextElementSibling).toBeNull()
   buttons.find((b) => b.textContent.includes('Alle Reklas')).click()
   expect(mocks.push).toHaveBeenLastCalledWith({ name: 'inbox', params: { type: 'service-mails' }, query: { folder: '11', folderName: 'Alle Reklas' } })
+})
+
+
+test.each(['redistributed', 'service_mail'])('%s leaves only the add action when no custom folders exist', async (scope) => {
+  props.scope = scope
+  props.scopeId = 0
+  mocks.route.params = { type: scope === 'service_mail' ? 'service-mails' : 'customer-redistributed' }
+  mocks.api.getSidebarFolders.mockResolvedValue({ data: { data: [] } })
+  mocks.api.getSidebarFolderCounts.mockResolvedValue({ data: { data: { '-1': 4 } } })
+  await flush()
+  await mocks.handlers.get('sidebar-folders-refresh')()
+  await flush()
+  expect(host.querySelectorAll('li')).toHaveLength(1)
+  expect(host.querySelector('li').textContent).toBe('Ordner / Filter hinzufügen')
+  expect(host.querySelector('.tabular-nums')).toBeNull()
 })

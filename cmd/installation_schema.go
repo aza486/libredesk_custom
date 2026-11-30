@@ -68,7 +68,7 @@ func checkRuntimeSchema(ctx context.Context, db *sqlx.DB) error {
  embeddings help_centers article_collections help_articles help_article_feedback help_search_queries ai_tools
  ai_assistants ai_assistant_tools ai_agent_events copilot_messages ai_faq_suggestions custom_attribute_definitions contact_notes
  activity_logs webhooks context_links user_notifications conversation_mail_versions manual_resolution_feedback manual_review_annotations
- sidebar_folders message_templates message_template_attachments media_blob_references media_storage_deletions`)
+ sidebar_folders message_templates message_template_attachments media_blob_references media_storage_deletions employee_favorites`)
 	if err := checkTables(ctx, db, tables); err != nil {
 		return err
 	}
@@ -89,7 +89,7 @@ func checkRuntimeSchema(ctx context.Context, db *sqlx.DB) error {
 	}
 	triggers := strings.Fields(`message_templates.validate_message_template_content message_template_attachments.validate_message_template_content inboxes.validate_inbox_access inboxes.sync_personal_inbox_primary_owner inboxes.inbox_signature_type
  personal_inbox_owners.validate_personal_inbox_owner personal_inbox_owners.protect_personal_inbox_owner
- users.protect_personal_inbox_owner templates.protect_inbox_signature_type
+ users.protect_personal_inbox_owner users.remove_inactive_employee_favorites templates.protect_inbox_signature_type
  conversation_messages.libredesk_mail_input_clock conversation_messages.libredesk_manual_resolution_feedback
  manual_resolution_feedback.libredesk_manual_reason_snapshot manual_resolution_feedback.libredesk_manual_reason_immutable`)
 	if err := db.SelectContext(ctx, &missing, `SELECT k FROM unnest($1::text[]) k WHERE NOT EXISTS(SELECT 1 FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=current_schema() AND c.relname=split_part(k,'.',1) AND t.tgname=split_part(k,'.',2) AND t.tgenabled IN ('O','A') AND NOT t.tgisinternal) ORDER BY k`, pq.Array(triggers)); err != nil {
@@ -98,7 +98,7 @@ func checkRuntimeSchema(ctx context.Context, db *sqlx.DB) error {
 	if len(missing) > 0 {
 		return fmt.Errorf("incomplete runtime schema: missing/disabled triggers: %s", strings.Join(missing, ", "))
 	}
-	constraints := strings.Fields(`message_templates.message_templates_owner_check users.users_pkey roles.roles_pkey settings.settings_key_key user_roles.user_roles_user_id_fkey user_roles.user_roles_role_id_fkey conversations.conversations_inbox_id_fkey conversation_messages.conversation_messages_conversation_id_fkey conversations.conversations_contact_required inboxes.inboxes_access_owner_check sidebar_folders.sidebar_folders_scope_type_check sidebar_folders.sidebar_folders_scope_id_check`)
+	constraints := strings.Fields(`employee_favorites.employee_favorites_pkey employee_favorites.employee_favorites_owner_id_fkey employee_favorites.employee_favorites_employee_id_fkey message_templates.message_templates_owner_check users.users_pkey roles.roles_pkey settings.settings_key_key user_roles.user_roles_user_id_fkey user_roles.user_roles_role_id_fkey conversations.conversations_inbox_id_fkey conversation_messages.conversation_messages_conversation_id_fkey conversations.conversations_contact_required inboxes.inboxes_access_owner_check sidebar_folders.sidebar_folders_scope_type_check sidebar_folders.sidebar_folders_scope_id_check`)
 	if err := db.SelectContext(ctx, &missing, `SELECT k FROM unnest($1::text[]) k WHERE NOT EXISTS(SELECT 1 FROM pg_constraint ct JOIN pg_class c ON c.oid=ct.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=current_schema() AND c.relname=split_part(k,'.',1) AND ct.conname=split_part(k,'.',2) AND ct.convalidated) ORDER BY k`, pq.Array(constraints)); err != nil {
 		return err
 	}

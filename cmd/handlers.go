@@ -168,6 +168,9 @@ func initHandlers(g *fastglue.Fastglue, hub *ws.Hub) {
 
 	// Agents.
 	g.GET("/api/v1/agents/me", auth(handleGetCurrentAgent))
+	g.GET("/api/v1/agents/me/favorites", auth(handleEmployeeFavorites))
+	g.PUT("/api/v1/agents/me/favorites/{id}", auth(handleEmployeeFavorites))
+	g.DELETE("/api/v1/agents/me/favorites/{id}", auth(handleEmployeeFavorites))
 	g.PUT("/api/v1/agents/me", auth(clearsHCCache(handleUpdateCurrentAgent)))
 	g.GET("/api/v1/agents/me/teams", auth(handleGetCurrentAgentTeams))
 	g.PUT("/api/v1/agents/me/availability", auth(handleUpdateAgentAvailability))

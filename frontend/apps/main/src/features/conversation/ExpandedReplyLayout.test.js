@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
 vi.mock('@main/stores/user', () => ({ useUserStore: () => ({ userID: 101, roles: [], permissions: ['messages:write'] }) }))
 vi.mock('@main/stores/conversation', () => ({ useConversationStore: () => state.store }))
 vi.mock('@main/stores/macro', () => ({ useMacroStore: () => ({ setCurrentView: () => {} }) }))
+vi.mock('@main/stores/employeeFavorites', () => ({ useEmployeeFavoritesStore: () => ({ favoriteAgents: [] }) }))
 vi.mock('@main/stores/users', () => ({ useUsersStore: () => ({ users: [] }) }))
 vi.mock('@main/composables/useEmitter', () => ({ useEmitter: () => ({ emit: () => {} }) }))
 vi.mock('@shared-ui/composables', () => ({ useIsMobile: () => state.mobile }))

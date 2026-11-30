@@ -67,6 +67,7 @@
 </template>
 
 <script setup>
+import { useEmployeeFavoritesStore } from '@/stores/employeeFavorites'
 import { onMounted, ref, watch } from 'vue'
 import { useStorage } from '@vueuse/core'
 import { RouterView } from 'vue-router'
@@ -133,6 +134,7 @@ watch(
   { immediate: true }
 )
 const userStore = useUserStore()
+useEmployeeFavoritesStore()
 const conversationStore = useConversationStore()
 const usersStore = useUsersStore()
 const teamStore = useTeamStore()

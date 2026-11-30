@@ -27,6 +27,7 @@ func NewPersonalDB(t *testing.T, name string) *sqlx.DB {
 		func(db *sqlx.DB) error { return migrations.V2_25_0(db, nil, nil) },
 		func(db *sqlx.DB) error { return migrations.V2_26_0(db, nil, nil) },
 		func(db *sqlx.DB) error { return migrations.V2_27_0(db, nil, nil) },
+		func(db *sqlx.DB) error { return migrations.V2_28_0(db, nil, nil) },
 	} {
 		if err := migrate(db); err != nil {
 			t.Fatal(err)

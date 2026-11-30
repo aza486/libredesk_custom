@@ -23,7 +23,6 @@ import {
   DialogDescription
 } from '@shared-ui/components/ui/dialog'
 import { useUserStore } from '@main/stores/user'
-import SidebarCountBadge from './SidebarCountBadge.vue'
 import SidebarFolders from './SidebarFolders.vue'
 import ServiceEmailManager from './ServiceEmailManager.vue'
 
@@ -70,14 +69,12 @@ function showAll() {
               @click="showAll"
             >
               <span class="min-w-0 truncate">{{ t('serviceEmails.all') }}</span>
-              <SidebarCountBadge v-if="open" :count="count" />
             </SidebarMenuButton>
           </SidebarMenuSubItem>
           <SidebarFolders
             scope="service_mail"
             :scope-id="0"
             :scope-name="t('serviceEmails.title')"
-            :unfiled-label="t('serviceEmails.unfiled')"
             :add-label="t('serviceEmails.addFolder')"
           />
           <template v-if="canManage">
