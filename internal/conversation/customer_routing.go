@@ -75,6 +75,7 @@ type customerAssignment struct {
 	users           []int
 	team            int
 	expectedTeam    *int
+	expectedUsers   [][]int
 	authorizeReturn CustomerReturnAuthorization
 }
 
@@ -126,6 +127,9 @@ func (c *Manager) mutateCustomerAssignment(uuid string, change customerAssignmen
 	users := make([]int, 0, len(before.AssignedUserIDs))
 	for _, id := range before.AssignedUserIDs {
 		users = append(users, int(id))
+	}
+	if err := checkExpectedAssignees(users, change.expectedUsers); err != nil {
+		return true, err
 	}
 	team := before.AssignedTeamID.Int
 	switch change.kind {

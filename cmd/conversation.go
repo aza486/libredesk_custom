@@ -31,7 +31,8 @@ type assigneeChangeReq struct {
 }
 
 type assigneesChangeReq struct {
-	AssigneeIDs []int `json:"assignee_ids"`
+	AssigneeIDs         []int  `json:"assignee_ids"`
+	PreviousAssigneeIDs *[]int `json:"previous_assignee_ids"`
 }
 
 type serviceEmailAddressReq struct {
@@ -834,7 +835,11 @@ func handleSetUserAssignees(r *fastglue.Request) error {
 			return sendErrorEnvelope(r, err)
 		}
 	}
-	if err := app.conversation.SetConversationUserAssignees(uuid, req.AssigneeIDs, user); err != nil {
+	var expected [][]int
+	if req.PreviousAssigneeIDs != nil {
+		expected = append(expected, *req.PreviousAssigneeIDs)
+	}
+	if err := app.conversation.SetConversationUserAssignees(uuid, req.AssigneeIDs, user, expected...); err != nil {
 		return sendErrorEnvelope(r, err)
 	}
 	return r.SendEnvelope(true)

@@ -94,3 +94,24 @@ func (c *Manager) ValidateVisibleUserRemoval(conversation *models.Conversation, 
 	}
 	return nil
 }
+
+// Optional compare-and-set for interactive full-set edits. Integrations retain
+// the established explicit replacement contract when no baseline is supplied.
+func checkExpectedAssignees(current []int, expected [][]int) error {
+	if len(expected) == 0 {
+		return nil
+	}
+	want := map[int]bool{}
+	for _, id := range expected[0] {
+		want[id] = true
+	}
+	if len(want) != len(current) {
+		return envelope.NewError(envelope.ConflictError, "Assignment changed. Reload the ticket and try again.", nil)
+	}
+	for _, id := range current {
+		if !want[id] {
+			return envelope.NewError(envelope.ConflictError, "Assignment changed. Reload the ticket and try again.", nil)
+		}
+	}
+	return nil
+}

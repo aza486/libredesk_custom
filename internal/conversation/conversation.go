@@ -1120,7 +1120,7 @@ func (c *Manager) UpdateConversationUserAssignee(uuid string, assigneeID int, ac
 // SetConversationUserAssignees replaces the complete user-assignee set. The
 // legacy assigned_user_id is updated to the first selected user only as a
 // compatibility projection for integrations not migrated yet.
-func (c *Manager) SetConversationUserAssignees(uuid string, assigneeIDs []int, actor umodels.User) error {
+func (c *Manager) SetConversationUserAssignees(uuid string, assigneeIDs []int, actor umodels.User, expected ...[]int) error {
 	unique := make([]int, 0, len(assigneeIDs))
 	seen := make(map[int]struct{}, len(assigneeIDs))
 	for _, id := range assigneeIDs {
@@ -1133,7 +1133,7 @@ func (c *Manager) SetConversationUserAssignees(uuid string, assigneeIDs []int, a
 		}
 	}
 
-	if handled, err := c.mutateCustomerAssignment(uuid, customerAssignment{kind: "users", users: unique}, actor); handled {
+	if handled, err := c.mutateCustomerAssignment(uuid, customerAssignment{kind: "users", users: unique, expectedUsers: expected}, actor); handled {
 		return err
 	}
 
@@ -1150,7 +1150,10 @@ func (c *Manager) SetConversationUserAssignees(uuid string, assigneeIDs []int, a
 	}
 
 	var previous []int
-	if err := tx.Select(&previous, `SELECT user_id FROM conversation_assignees WHERE conversation_id = $1`, conversationID); err != nil {
+	if err := tx.Select(&previous, `SELECT user_id FROM conversation_assignees WHERE conversation_id = $1 UNION SELECT assigned_user_id FROM conversations WHERE id=$1 AND assigned_user_id IS NOT NULL`, conversationID); err != nil {
+		return err
+	}
+	if err := checkExpectedAssignees(previous, expected); err != nil {
 		return err
 	}
 	previousSet := make(map[int]struct{}, len(previous))
@@ -1239,7 +1242,7 @@ func (c *Manager) ClaimUnassignedConversation(uuid string, assigneeID, expectedT
 	}
 	prev, prevErr := c.GetConversationListItem(uuid)
 
-	res, err := c.q.ClaimUnassignedConversation.Exec(uuid, assigneeID, expectedTeamID)
+	res, err := c.q.ClaimUnassignedConversation.Exec(uuid, assigneeID, expectedTeamID, actor.ID)
 	if err != nil {
 		c.lo.Error("error claiming unassigned conversation", "uuid", uuid, "error", err)
 		return envelope.NewError(envelope.GeneralError, c.i18n.T("globals.messages.somethingWentWrong"), nil)
@@ -1282,12 +1285,6 @@ func (c *Manager) afterUserAssignedHooks(uuid string, assigneeID int, actor umod
 	})
 
 	c.automation.EvaluateConversationUpdateRules(conversation, amodels.EventConversationUserAssigned, previousValues, actor)
-
-	if assigneeID != actor.ID {
-		if err := c.NotifyAssignment([]int{assigneeID}, conversation); err != nil {
-			c.lo.Error("error sending assignment notification", "error", err)
-		}
-	}
 
 	if err := c.RecordAssigneeUserChange(uuid, assigneeID, actor); err != nil {
 		return envelope.NewError(envelope.GeneralError, c.i18n.T("globals.messages.somethingWentWrong"), nil)
@@ -1353,17 +1350,31 @@ func (c *Manager) UpdateConversationTeamAssignee(uuid string, teamID int, actor 
 		}
 	}
 
-	// Store previously assigned team ID to apply SLA policy if team has changed.
-	conversation, err = c.GetConversation(0, uuid, "")
+	// Serialize the team change and its established user-clear behavior together.
+	// Otherwise a concurrent user assignment between these writes could be lost.
+	prev, prevErr := c.GetConversationListItem(uuid)
+	tx, err := c.lockSpamConversation(uuid)
 	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = tx.Stmtx(c.q.GetConversation).Get(&conversation, 0, uuid, ""); err != nil {
 		return err
 	}
 	previousAssignedTeamID := conversation.AssignedTeamID.Int
 	previousValues := amodels.PreviousValues(conversation)
-
-	if err := c.updateAssignee(uuid, teamID, models.AssigneeTypeTeam); err != nil {
-		return envelope.NewError(envelope.GeneralError, c.i18n.T("globals.messages.somethingWentWrong"), nil)
+	if _, err = tx.Stmtx(c.q.UpdateConversationAssignedTeam).Exec(uuid, teamID); err != nil {
+		return err
 	}
+	if previousAssignedTeamID != teamID {
+		if err = replaceUserAssignees(tx, conversation.ID, nil, actor.ID); err != nil {
+			return err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	c.broadcastReassignment(uuid, prev, prevErr)
 
 	// Assignment succeeded, errors after this point are non-critical and must not skip the remaining side effects.
 	if err := c.RecordAssigneeTeamChange(uuid, teamID, actor); err != nil {
@@ -1372,9 +1383,12 @@ func (c *Manager) UpdateConversationTeamAssignee(uuid string, teamID int, actor 
 
 	// Team changed?
 	if previousAssignedTeamID != teamID {
-		// Remove assigned user if team has changed.
-		if err := c.RemoveConversationAssignee(uuid, models.AssigneeTypeUser, actor); err != nil {
-			c.lo.Error("error removing conversation assignee after team change", "uuid", uuid, "error", err)
+		if len(conversation.AssignedUserIDs) > 0 || conversation.AssignedUserID.Valid {
+			current, getErr := c.GetConversation(0, uuid, "")
+			if getErr == nil {
+				c.webhookStore.TriggerEvent(wmodels.EventConversationUnassigned, map[string]any{"conversation_uuid": uuid, "actor_id": actor.ID, "conversation": current})
+				c.BroadcastConversationToWidget(uuid, current.ContactID, current.InboxID, map[string]any{"assignee": nil})
+			}
 		}
 
 		updatedConversation, err := c.GetConversation(0, uuid, "")
@@ -1775,66 +1789,6 @@ func (m *Manager) SendTransientEmail(inboxID, conversationID int, conversationUU
 		References:       references,
 		InReplyTo:        inReplyTo,
 	})
-}
-
-// NotifyAssignment sends notifications (in-app, WebSocket, email) for an assigned conversation.
-func (m *Manager) NotifyAssignment(userIDs []int, conversation models.Conversation) error {
-	agent, err := m.userStore.GetAgent(userIDs[0], "")
-	if err != nil {
-		m.lo.Error("error fetching agent", "user_id", userIDs[0], "error", err)
-		return fmt.Errorf("fetching agent: %w", err)
-	}
-
-	// Render email template.
-	content, subject, err := m.template.RenderStoredEmailTemplate(template.TmplConversationAssigned,
-		map[string]any{
-			"Conversation": map[string]any{
-				"ReferenceNumber": conversation.ReferenceNumber,
-				"Subject":         conversation.Subject.String,
-				"Priority":        conversation.Priority.String,
-				"UUID":            conversation.UUID,
-			},
-			"Contact": map[string]any{
-				"FirstName": conversation.Contact.FirstName,
-				"LastName":  conversation.Contact.LastName,
-				"FullName":  conversation.Contact.FullName(),
-				"Email":     conversation.Contact.Email.String,
-			},
-			"Recipient": map[string]any{
-				"FirstName": agent.FirstName,
-				"LastName":  agent.LastName,
-				"FullName":  agent.FullName(),
-				"Email":     agent.Email.String,
-			},
-			// Automated messages do not have an author.
-			"Author": map[string]any{
-				"FirstName": "",
-				"LastName":  "",
-				"FullName":  "",
-				"Email":     "",
-			},
-		})
-	if err != nil {
-		m.lo.Error("error rendering template", "template", template.TmplConversationAssigned, "conversation_uuid", conversation.UUID, "error", err)
-		return fmt.Errorf("rendering template: %w", err)
-	}
-
-	// Send notification.
-	m.dispatcher.Send(notifier.Notification{
-		Type:             nmodels.NotificationTypeAssignment,
-		RecipientIDs:     []int{agent.ID},
-		Title:            m.i18n.Ts("notification.conversationAssigned", "referenceNumber", conversation.ReferenceNumber),
-		Body:             conversation.Subject,
-		ConversationID:   null.IntFrom(conversation.ID),
-		ConversationUUID: conversation.UUID,
-		// Parms required for email
-		Email: &notifier.EmailNotification{
-			Recipients: []string{agent.Email.String},
-			Subject:    subject,
-			Content:    content,
-		},
-	})
-	return nil
 }
 
 // NotifyMention sends notifications (in-app, WebSocket, email) for mentions.
@@ -3168,26 +3122,6 @@ func (c *Manager) FilterAuthorizedListUUIDs(agentID int, uuids []string) ([]stri
 }
 
 // updateAssignee updates the team / user assignee of a conversation and broadcasts the reassignment to connected clients.
-func (c *Manager) updateAssignee(uuid string, assigneeID int, assigneeType string) error {
-	prev, prevErr := c.GetConversationListItem(uuid)
-	switch assigneeType {
-	case models.AssigneeTypeUser:
-		if _, err := c.q.UpdateConversationAssignedUser.Exec(uuid, assigneeID); err != nil {
-			c.lo.Error("error updating conversation assignee", "error", err)
-			return fmt.Errorf("updating assignee: %w", err)
-		}
-	case models.AssigneeTypeTeam:
-		if _, err := c.q.UpdateConversationAssignedTeam.Exec(uuid, assigneeID); err != nil {
-			c.lo.Error("error updating conversation assignee", "error", err)
-			return fmt.Errorf("updating assignee: %w", err)
-		}
-	default:
-		return fmt.Errorf("invalid assignee type: %s", assigneeType)
-	}
-	c.broadcastReassignment(uuid, prev, prevErr)
-	return nil
-}
-
 // filterLocation returns the configured app timezone for resolving date filters. The builder normalizes invalid/empty values to UTC.
 func (c *Manager) filterLocation() string {
 	b, err := c.settingsStore.Get("app.timezone")

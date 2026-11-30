@@ -333,9 +333,10 @@ const removeAssignee = (uuid, assignee_type) =>
   http.put(`/api/v1/conversations/${uuid}/assignee/${assignee_type}/remove`)
 const returnCustomerToSupport = (uuid) => http.put(`/api/v1/conversations/${uuid}/return-to-support`)
 
-const setUserAssignees = (uuid, assigneeIDs) =>
+const setUserAssignees = (uuid, assigneeIDs, previousAssigneeIDs) =>
   http.put(`/api/v1/conversations/${uuid}/assignees/users`, {
-    assignee_ids: assigneeIDs
+    assignee_ids: assigneeIDs,
+    previous_assignee_ids: previousAssigneeIDs
   })
 const updateContactCustomAttribute = (uuid, data) =>
   http.put(`/api/v1/conversations/${uuid}/contacts/custom-attributes`, data, {

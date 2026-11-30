@@ -1368,6 +1368,7 @@
   "navigation.keyboardShortcuts": "Keyboard shortcuts",
   "navigation.logout": "Logout",
   "navigation.reassignReplies": "Reassign replies",
+  "notification.teamAssigned": "A new ticket was assigned to team {team}. #{referenceNumber}",
   "notification.conversationAssigned": "Conversation assigned to you #{referenceNumber}",
   "notification.mentionedInConversation": "{author} mentioned you in #{referenceNumber}",
   "notification.slaAlert": "SLA {type}: {metric} for #{referenceNumber}",

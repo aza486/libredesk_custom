@@ -75,6 +75,10 @@ func NewDispatcher(opts DispatcherOpts) *Dispatcher {
 // For each recipient: creates in-app notification (DB), broadcasts via Websocket,
 // and sends email if Email field is provided.
 func (d *Dispatcher) Send(n Notification) {
+	// Assignment notifications are created only by the durable delayed worker.
+	if n.Type == models.NotificationTypeAssignment {
+		return
+	}
 	for i, recipientID := range n.RecipientIDs {
 		if !d.canReceive(recipientID, n) {
 			continue
@@ -98,6 +102,9 @@ func (d *Dispatcher) Send(n Notification) {
 // SendWithEmails sends notifications where each recipient has their own email content.
 // This is useful when email content is personalized per recipient.
 func (d *Dispatcher) SendWithEmails(n Notification, emails []EmailNotification) {
+	if n.Type == models.NotificationTypeAssignment {
+		return
+	}
 	for i, recipientID := range n.RecipientIDs {
 		if !d.canReceive(recipientID, n) {
 			continue

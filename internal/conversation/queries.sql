@@ -488,10 +488,15 @@ updated_at = NOW()
 WHERE uuid = $1;
 
 -- name: claim-unassigned-conversation
-UPDATE conversations
-SET assigned_user_id = $2,
-updated_at = NOW()
-WHERE uuid = $1 AND assigned_user_id IS NULL AND assigned_team_id = $3;
+WITH claimed AS (
+ UPDATE conversations
+ SET assigned_user_id = $2, updated_at = NOW()
+ WHERE uuid = $1 AND assigned_user_id IS NULL AND assigned_team_id = $3
+ AND NOT EXISTS (SELECT 1 FROM conversation_assignees ca WHERE ca.conversation_id=conversations.id)
+ RETURNING id
+)
+INSERT INTO conversation_assignees(conversation_id,user_id,assigned_by_user_id)
+SELECT id,$2,$4 FROM claimed;
 
 -- name: update-conversation-contact-last-seen
 UPDATE conversations

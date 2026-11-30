@@ -246,6 +246,7 @@ const selectedVisibleUserIDs = ref([])
 const originalAssigneeIDs = ref([])
 const originalVisibleUserIDs = ref([])
 const savedAssigneeIDs = ref([])
+const savedAssigneeIDsByUUID = new Map()
 const savedVisibleUserIDs = ref([])
 const assigneeSaveState = ref('idle')
 const visibilitySaveState = ref('idle')
@@ -392,6 +393,7 @@ watch(
     originalAssigneeIDs.value = [...selectedAssigneeIDs.value]
     originalVisibleUserIDs.value = [...selectedVisibleUserIDs.value]
     savedAssigneeIDs.value = [...selectedAssigneeIDs.value]
+    savedAssigneeIDsByUUID.set(conversationStore.current.uuid, [...selectedAssigneeIDs.value])
     savedVisibleUserIDs.value = [...selectedVisibleUserIDs.value]
     savedVisibleUserIDsByUUID.set(conversation.uuid, [...selectedVisibleUserIDs.value])
     assigneeSaveState.value = 'idle'
@@ -406,6 +408,7 @@ watch(() => conversationStore.current?.assigned_user_ids, (ids) => {
   if (conversationStore.current?.customer_ticket && assigneeSaveState.value !== 'saving') {
     selectedAssigneeIDs.value = normalizeUserIDs(ids || [])
     savedAssigneeIDs.value = [...selectedAssigneeIDs.value]
+    savedAssigneeIDsByUUID.set(conversationStore.current.uuid, [...selectedAssigneeIDs.value])
   }
 }, { deep: true })
 
@@ -445,7 +448,8 @@ const saveAssignees = (assigneeIDs) => {
     .catch(() => {})
     .then(async () => {
       try {
-        await api.setUserAssignees(uuid, ids)
+        await api.setUserAssignees(uuid, ids, [...(savedAssigneeIDsByUUID.get(uuid) || [])])
+        savedAssigneeIDsByUUID.set(uuid, [...ids])
         if (conversationStore.current?.uuid !== uuid) return
         let actualIDs = ids
         if (conversationStore.current.customer_ticket) {
@@ -458,6 +462,7 @@ const saveAssignees = (assigneeIDs) => {
           conversationStore.current.assigned_user_id = ids[0] || null
         }
         savedAssigneeIDs.value = [...actualIDs]
+        savedAssigneeIDsByUUID.set(uuid, [...actualIDs])
         if (version === assigneeChangeVersion) selectedAssigneeIDs.value = [...actualIDs]
         if (version === assigneeChangeVersion) assigneeSaveState.value = 'saved'
       } catch (error) {

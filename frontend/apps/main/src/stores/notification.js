@@ -160,9 +160,10 @@ export const useNotificationStore = defineStore('notification', () => {
   // Add a new notification (from WebSocket)
   const addNotification = (notification) => {
     if (revokedConversations.has(notification.conversation_uuid)) return
+    if (notifications.value.some((n) => n.id === notification.id)) return
     // Add to the beginning of the list
     notifications.value.unshift(notification)
-    unreadCount.value += 1
+    if (!notification.is_read) unreadCount.value += 1
     totalCount.value += 1
   }
 

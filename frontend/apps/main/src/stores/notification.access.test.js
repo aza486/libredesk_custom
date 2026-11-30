@@ -35,3 +35,30 @@ test('revocation purges loaded previews and late responses until access is valid
   store.addNotification({ id: 4, conversation_uuid: 'revoked' })
   expect(store.notifications.map((n) => n.id)).toEqual([4])
 })
+
+test('delayed assignment events keep the existing unread state and deduplicate replay', async () => {
+  const store = useNotificationStore()
+  const assignment = {
+    id: 10,
+    notification_type: 'assignment',
+    conversation_uuid: 'ticket',
+    is_read: false
+  }
+  store.addNotification(assignment)
+  store.addNotification({ ...assignment })
+  expect(store.notifications).toHaveLength(1)
+  expect(store.unreadCount).toBe(1)
+  expect(store.totalCount).toBe(1)
+  store.markAssignmentAsReadForConversation('ticket')
+  expect(store.notifications[0].is_read).toBe(true)
+  expect(store.unreadCount).toBe(0)
+  store.addNotification({ id: 11, is_read: true })
+  expect(store.unreadCount).toBe(0)
+  expect(store.totalCount).toBe(2)
+  mocks.api.getNotifications = vi
+    .fn()
+    .mockResolvedValue({ data: { data: [{ ...assignment, is_read: true }] } })
+  await store.fetchNotifications()
+  expect(store.notifications[0].conversation_uuid).toBe('ticket')
+  expect(store.notifications[0].is_read).toBe(true)
+})
