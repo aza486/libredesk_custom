@@ -1150,32 +1150,6 @@ INSERT INTO templates
 VALUES (
   'email_notification'::template_type,
   '
-<p>{{ .MentionedBy.FullName }} mentioned you in a private note on conversation #{{ .Conversation.ReferenceNumber }}.</p>
-
-<blockquote style="background-color: #f5f5f5; padding: 12px; margin: 16px 0; border-left: 4px solid #ddd;">
-{{ .Message.Content }}
-</blockquote>
-
-<p>
-<a href="{{ RootURL }}/inboxes/mentioned/conversation/{{ .Conversation.UUID }}?scrollTo={{ .Message.UUID }}">View Conversation</a>
-</p>
-
-<p>
-Best regards,<br>
-libredesk
-</p>
-',
-  false,
-  'Mentioned in conversation',
-  '{{ .MentionedBy.FullName }} mentioned you in conversation #{{ .Conversation.ReferenceNumber }}',
-  true
-);
-
-INSERT INTO templates
-("type", body, is_default, "name", subject, is_builtin)
-VALUES (
-  'email_notification'::template_type,
-  '
 <p style="margin: 0 0 4px; font-size: 15px; color: #374151; text-align: center; line-height: 1.5;">
   Your conversation <strong style="color: #111827;">#{{ .Conversation.ReferenceNumber }}</strong> has been resolved.
 </p>

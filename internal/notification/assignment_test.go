@@ -213,7 +213,7 @@ type assignmentMailSpy struct{ count int }
 
 func (s *assignmentMailSpy) Send(Message) error { s.count++; return nil }
 func (s *assignmentMailSpy) Name() string       { return ProviderEmail }
-func TestAssignmentNeverEmailsOtherTypesStillEmail(t *testing.T) {
+func TestAssignmentsAndNoteMentionsNeverEmailOtherTypesStillEmail(t *testing.T) {
 	db, d, _ := assignmentFixture(t, "assignment_no_email")
 	spy := &assignmentMailSpy{}
 	d.outbound = NewService(map[string]Notifier{ProviderEmail: spy}, 1, 10, d.lo)
@@ -224,11 +224,39 @@ func TestAssignmentNeverEmailsOtherTypesStillEmail(t *testing.T) {
 	if len(d.outbound.messageChannel) != 0 {
 		t.Fatal("assignment email queued")
 	}
+	var messageID int
+	if err := db.Get(&messageID, `INSERT INTO conversation_messages(conversation_id,type,status,sender_id,sender_type,private,content,text_content,content_type) VALUES(201,'outgoing','sent',102,'agent',true,'Private note','Private note','html') RETURNING id`); err != nil {
+		t.Fatal(err)
+	}
 	n.Type = models.NotificationTypeMention
+	n.MessageID = null.IntFrom(messageID)
 	d.Send(n)
 	d.SendWithEmails(n, []EmailNotification{*n.Email})
+	if len(d.outbound.messageChannel) != 0 {
+		t.Fatal("saved-note mention email queued")
+	}
+	rows, err := d.inApp.GetAll(101, 20, 0)
+	if err != nil || len(rows) != 2 || !rows[0].MessageUUID.Valid || rows[0].ConversationUUID.String == "" {
+		t.Fatal("in-app mentions or ticket links missing", rows, err)
+	}
+	stats, err := d.inApp.GetStats(101)
+	if err != nil || stats.UnreadCount != 2 {
+		t.Fatal("mention counter changed", stats, err)
+	}
+	if err := d.inApp.MarkAsRead(rows[0].ID, 101); err != nil {
+		t.Fatal(err)
+	}
+	stats, err = d.inApp.GetStats(101)
+	if err != nil || stats.UnreadCount != 1 {
+		t.Fatal("mention read status changed", stats, err)
+	}
+	// Automation notifications reuse the mention enum without a saved-note ID.
+	n.MessageID = null.Int{}
+	d.Send(n)
+	n.Type = models.NotificationTypeSLAWarning
+	d.SendWithEmails(n, []EmailNotification{*n.Email})
 	if len(d.outbound.messageChannel) != 2 {
-		t.Fatal("mention emails changed")
+		t.Fatal("independent automation/SLA email suppressed")
 	}
 	for len(d.outbound.messageChannel) > 0 {
 		if err := d.outbound.SendSync(<-d.outbound.messageChannel); err != nil {

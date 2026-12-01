@@ -1783,7 +1783,7 @@ func (m *Manager) SendTransientEmail(inboxID, conversationID int, conversationUU
 	})
 }
 
-// NotifyMention sends notifications (in-app, WebSocket, email) for mentions.
+// NotifyMention sends saved-note mentions through the in-app and WebSocket channels.
 // For team mentions, expands to all team members.
 func (m *Manager) NotifyMention(conversationUUID string, message models.Message, mentions []models.MentionInput, mentionedByUserID int) {
 	conversation, err := m.GetConversation(0, conversationUUID, "")
@@ -1813,50 +1813,14 @@ func (m *Manager) NotifyMention(conversationUUID string, message models.Message,
 		}
 	}
 
-	recipientIDs, emails := m.buildRecipientEmails(userIDs, func(recipient umodels.User) (string, string, error) {
-		content, subject, err := m.template.RenderStoredEmailTemplate(template.TmplMentioned,
-			map[string]any{
-				"Conversation": map[string]any{
-					"ReferenceNumber": conversation.ReferenceNumber,
-					"Subject":         conversation.Subject.String,
-					"Priority":        conversation.Priority.String,
-					"UUID":            conversation.UUID,
-				},
-				"Recipient": map[string]any{
-					"FirstName": recipient.FirstName,
-					"LastName":  recipient.LastName,
-					"FullName":  recipient.FullName(),
-					"Email":     recipient.Email.String,
-				},
-				"Message": map[string]any{
-					"UUID":    message.UUID,
-					"Content": message.Content,
-				},
-				"MentionedBy": map[string]any{
-					"FirstName": author.FirstName,
-					"LastName":  author.LastName,
-					"FullName":  author.FullName(),
-					"Email":     author.Email.String,
-				},
-				// Automated messages do not have an author.
-				"Author": map[string]any{
-					"FirstName": "",
-					"LastName":  "",
-					"FullName":  "",
-					"Email":     "",
-				},
-			})
-		return subject, content, err
-	})
-
-	if len(recipientIDs) == 0 {
+	if len(userIDs) == 0 {
 		return
 	}
 
-	// Send notification via dispatcher (handles in-app, WebSocket, and email).
-	m.dispatcher.SendWithEmails(notifier.Notification{
+	// No email rendering or email payload for private-note mentions.
+	m.dispatcher.Send(notifier.Notification{
 		Type:             nmodels.NotificationTypeMention,
-		RecipientIDs:     recipientIDs,
+		RecipientIDs:     userIDs,
 		Title:            m.i18n.Ts("notification.mentionedInConversation", "author", author.FullName(), "referenceNumber", conversation.ReferenceNumber),
 		Body:             null.StringFrom(message.TextContent),
 		ConversationID:   null.IntFrom(conversation.ID),
@@ -1865,7 +1829,7 @@ func (m *Manager) NotifyMention(conversationUUID string, message models.Message,
 		ConversationUUID: conversation.UUID,
 		ActorFirstName:   author.FirstName,
 		ActorLastName:    author.LastName,
-	}, emails)
+	})
 }
 
 // UnassignOpen unassigns all open conversations belonging to a user.

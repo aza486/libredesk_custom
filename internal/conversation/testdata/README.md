@@ -23,11 +23,12 @@ Die bestehende Testdatenbank-Voraussetzung des Projekts bleibt unverändert.
 ## Optionaler lokaler Abgleich
 
 `TestServiceWorkflowRegistryQueryMatchesLocalExport` vergleicht die Fixture mit
-`Execute a SQL query2`, falls der übliche lokale Export vorhanden ist. Nur dessen
-Abwesenheit wird ausdrücklich als optional protokolliert. Ungültiges JSON, eine
+`Execute a SQL query2`, ausschließlich wenn ein Exportpfad ausdrücklich gesetzt
+wurde. Ohne Aktivierung wird nur dieser optionale Vergleich übersprungen; die
+reguläre SQL-Integration bleibt vollständig aktiv. Ungültiges JSON, eine
 fehlende/doppelte Node oder eine abweichende Abfrage sind Fehler.
 
-Ein anderer Export kann vom Repository-Root explizit gewählt werden:
+Ein bereits vorhandener bereinigter Export kann vom Repository-Root explizit gewählt werden:
 
 ```sh
 LIBREDESK_SERVICE_WORKFLOW_EXPORT=/absoluter/pfad/export.json \

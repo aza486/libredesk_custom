@@ -18,7 +18,6 @@ const (
 	TmplConversationAssigned = "Conversation assigned"
 	TmplSLABreachWarning     = "SLA breach warning"
 	TmplSLABreached          = "SLA breached"
-	TmplMentioned            = "Mentioned in conversation"
 	TmplCSATRequest          = "CSAT request"
 
 	// Built-in templates fetched from memory stored in `static` directory.

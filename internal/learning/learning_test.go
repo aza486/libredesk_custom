@@ -363,62 +363,35 @@ func TestPostgresRetrievalAndV9PublicationContract(t *testing.T) {
 	if count != 1 {
 		t.Fatal("classifier missing from real view")
 	}
-	raw, e := os.ReadFile("artifacts/AI_Learning_Processor_v9.json")
-	if e != nil {
-		t.Fatal(e)
-	}
-	var workflow struct {
-		Nodes []struct {
-			Name       string `json:"name"`
-			Parameters struct {
-				Query string `json:"query"`
-			} `json:"parameters"`
-		} `json:"nodes"`
-	}
-	if e = json.Unmarshal(raw, &workflow); e != nil {
-		t.Fatal(e)
-	}
-	queries := map[string]string{}
-	for _, node := range workflow.Nodes {
-		queries[node.Name] = node.Parameters.Query
-	}
+	// Exercise the external publisher's database boundary with synthetic values,
+	// not SQL extracted from a deployment-specific workflow export.
 	feedback, auto := uuid.NewString(), uuid.NewString()
 	m.DB.MustExec(`INSERT INTO ai_feedback(id,learning_status) VALUES($1,'prepared')`, feedback)
 	m.DB.MustExec(`INSERT INTO rag_items(id,source_type,category,topic,retrieval_text,human_answer,feedback_id,learning_data) VALUES($1,'response_example','firmenfragen','Büro','Wann ist das Büro geöffnet?','Vielen Dank für die Nachricht. Hier finden Sie alle Bürozeiten.',$2,'{"target_agent":"final_answer","example_role":"style_only","factual_authority":false}')`, auto, feedback)
-	var claimed struct {
-		ID        string `db:"rag_item_id"`
-		Retrieval string `db:"retrieval_text"`
-		Type      string `db:"source_type"`
-		Category  string `db:"category"`
-		Data      []byte `db:"learning_data"`
-		Feedback  string `db:"feedback_id"`
-		Answer    string `db:"human_answer"`
-	}
-	if e = m.DB.Get(&claimed, queries["Claim RAG Publication"]); e != nil || claimed.ID != auto {
-		t.Fatal("v9 claim contract", e, claimed.ID)
-	}
-	m.DB.MustExec(`CREATE TABLE learning_embedding_stage(id uuid PRIMARY KEY,embedding vector(1536),metadata jsonb)`)
 	v := make([]float64, 1536)
 	v[0] = 1
-	m.DB.MustExec(`INSERT INTO learning_embedding_stage VALUES($1,$2::vector,jsonb_build_object('rag_item_id',$3::text))`, uuid.NewString(), vectorLiteral(v), auto)
-	payload, _ := json.Marshal(map[string]string{"rag_item_id": auto})
-	rows, e := m.DB.Queryx(queries["Finalize RAG Publication"], string(payload))
-	if e != nil {
-		t.Fatal("v9 finalize", e)
+	if _, e = m.DB.Exec(`UPDATE rag_items SET embedding=$2::vector,approved=true,active=true,quality_status='approved' WHERE id=$1`, auto, vectorLiteral(v)); e != nil {
+		t.Fatal("legacy automatic style publication contract", e)
 	}
-	defer rows.Close()
-	if !rows.Next() {
-		t.Fatal("missing finalize response")
+	for _, view := range []string{"rag_category_learning_view", "rag_final_style_view"} {
+		if e = m.DB.Get(&count, `SELECT count(*) FROM `+view+` WHERE id=$1`, auto); e != nil || count != 1 {
+			t.Fatal("automatic style retrieval", view, count, e)
+		}
 	}
-	result := map[string]any{}
-	if e = rows.MapScan(result); e != nil {
-		t.Fatal(e)
+	// The actual database fences must reject an external writer even when it
+	// supplies a valid embedding: managed content and unverified facts stay safe.
+	if _, e = m.DB.Exec(`UPDATE rag_items SET human_answer='External overwrite' WHERE id=$1`, id); e == nil {
+		t.Fatal("external publisher overwrote reviewed content")
+	}
+	fact := candidate(t, m, validContent())
+	if _, e = m.DB.Exec(`UPDATE rag_items SET embedding=$2::vector,approved=true,active=true,quality_status='approved' WHERE id=$1`, fact, vectorLiteral(v)); e == nil {
+		t.Fatal("external publisher activated an unverified fact")
 	}
 	var active bool
-	m.DB.Get(&active, `SELECT active FROM rag_items WHERE id=$1`, auto)
-	if !active {
-		t.Fatal("existing automatic non-fact publisher broken")
+	if e = m.DB.Get(&active, `SELECT active FROM rag_items WHERE id=$1`, fact); e != nil || active {
+		t.Fatal("failed external write changed fact", e, active)
 	}
+
 }
 func TestPostgresStyleRuleAndLeastPrivilege(t *testing.T) {
 	m := isolated(t)

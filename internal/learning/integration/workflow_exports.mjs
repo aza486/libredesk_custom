@@ -1,7 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-const workflow = JSON.parse(readFileSync(new URL('./AI_Learning_Processor_v9.json', import.meta.url)))
+// Optional integration checks only; never export production workflows for these.
+// Supply existing sanitized files explicitly. No default local/production paths.
+const v9Path = process.env.LIBREDESK_N8N_WORKFLOW_V9_EXPORT
+const v10Path = process.env.LIBREDESK_N8N_WORKFLOW_V10_EXPORT
+if (!v9Path || !v10Path) throw new Error('Explicit sanitized V9 and V10 export paths are required; see ../testdata/README.md')
+const workflow = JSON.parse(readFileSync(v9Path))
 const node = name => workflow.nodes.find(n => n.name === name)
 test('import artifact is inactive, credential-free and fences old publisher from managed rows and facts', () => {
   assert.equal(workflow.active, false)
@@ -21,7 +26,7 @@ test('complete original v8 guards still reject operations, finance and binding p
   assert.equal(guard('Wann ist das Büro geöffnet?', 'Samstags geschlossen.', '', '', '').unsafe, false)
 })
 
-const v10 = JSON.parse(readFileSync(new URL('./AI_Learning_Processor_v10.json', import.meta.url)))
+const v10 = JSON.parse(readFileSync(v10Path))
 const v10node = name => v10.nodes.find(n => n.name === name)
 const comparison = overrides => ({ feedback_id:'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa', feedback_type:'manual_resolution',manual_resolution:true, question:'An welchen Tagen ist das Büro geöffnet?', human_response:'Das Büro ist samstags geschlossen.',feedback_reason:'Bitte Öffnungstage beachten.',ai_suggestion:'',original_categories:['firmenfragen'],...overrides })
 const fact = overrides => ({learning_type:'employee_fact',topic:'Öffnungstage',guidance:'Das Büro ist samstags geschlossen.',rationale:'Mitarbeiter nennt allgemeine Öffnungstage.',fact_statement:'Das Büro ist samstags geschlossen.',evidence_quote:'Das Büro ist samstags geschlossen.',category:'firmenfragen',retrieval_text:'An welchen Tagen ist das Büro geöffnet?',evidence_source:'human_answer',limitations:'Nur Büro, keine Aussage über Online-Bestellungen.',review_reason:'Allgemeine Firmeninformation unabhängig prüfen.',target_agent:'company_knowledge',...overrides})

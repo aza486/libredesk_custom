@@ -40,19 +40,15 @@ func readServiceWorkflowRegistryQueryFixture(t *testing.T) string {
 	return query
 }
 
-// Optional local drift check. The integration test below never needs an export.
-// An explicitly requested export must exist; only the absent default is optional.
+// Optional drift check, activated only by an explicit sanitized export path.
+// The required integration test below always uses the versioned SQL fixture.
 func TestServiceWorkflowRegistryQueryMatchesLocalExport(t *testing.T) {
-	query := readServiceWorkflowRegistryQueryFixture(t)
 	path := os.Getenv("LIBREDESK_SERVICE_WORKFLOW_EXPORT")
-	explicit := path != ""
-	if !explicit {
-		path = "../../workflows/E-Mail Anonymisierung - Service Mail Guard.json"
+	if path == "" {
+		t.Skip("optional export comparison requires explicit LIBREDESK_SERVICE_WORKFLOW_EXPORT; integration uses the versioned SQL fixture")
 	}
+	query := readServiceWorkflowRegistryQueryFixture(t)
 	raw, err := os.ReadFile(path)
-	if os.IsNotExist(err) && !explicit {
-		t.Skip("optional local workflow export absent; SQL integration uses the required versioned fixture")
-	}
 	if err != nil {
 		t.Fatal(err)
 	}

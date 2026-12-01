@@ -85,7 +85,7 @@ func (d *Dispatcher) Send(n Notification) {
 		}
 		d.sendToRecipient(recipientID, n)
 
-		if d.outbound != nil && n.Email != nil && d.emailEnabled {
+		if d.outbound != nil && n.Email != nil && d.emailEnabled && notificationCanEmail(n) {
 			var email string
 			if i < len(n.Email.Recipients) {
 				email = n.Email.Recipients[i]
@@ -111,7 +111,7 @@ func (d *Dispatcher) SendWithEmails(n Notification, emails []EmailNotification) 
 		}
 		d.sendToRecipient(recipientID, n)
 
-		if d.outbound != nil && i < len(emails) && len(emails[i].Recipients) > 0 && d.emailEnabled {
+		if d.outbound != nil && i < len(emails) && len(emails[i].Recipients) > 0 && d.emailEnabled && notificationCanEmail(n) {
 			e := emails[i]
 			d.sendEmail(recipientID, e.Recipients[0], e.Subject, e.Content, n.Type)
 		}
@@ -195,4 +195,10 @@ func (d *Dispatcher) canReceive(userID int, n Notification) bool {
 		return false
 	}
 	return allowed
+}
+
+// Automation notify actions reuse the mention enum without a message reference.
+// Only saved-note mentions are in-app only; independent automation mail remains.
+func notificationCanEmail(n Notification) bool {
+	return n.Type != models.NotificationTypeAssignment && !(n.Type == models.NotificationTypeMention && n.MessageID.Valid)
 }
