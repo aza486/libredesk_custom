@@ -53,6 +53,7 @@ var (
 	SenderTypeAgent   = "agent"
 	SenderTypeContact = "contact"
 
+	MentionTypeAll   = "all"
 	MentionTypeAgent = "agent"
 	MentionTypeTeam  = "team"
 
@@ -613,7 +614,7 @@ type ConversationDraft struct {
 
 // MentionInput represents a mention in a private note from frontend.
 type MentionInput struct {
-	Type string `json:"type"` // "agent" or "team"
+	Type string `json:"type"` // "agent", "team" or compact "all" (resolved at send time)
 	ID   int    `json:"id"`
 }
 

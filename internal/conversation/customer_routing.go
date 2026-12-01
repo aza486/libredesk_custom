@@ -27,7 +27,7 @@ const supportTeamSQL = `(SELECT min(id) FROM teams WHERE name='Kundensupport' HA
 // support-team membership, and no conflicting external team memberships.
 const supportOnlyUserSQL = `((EXISTS (SELECT 1 FROM user_roles route_ur JOIN roles route_role ON route_role.id=route_ur.role_id WHERE route_ur.user_id=route_user.id AND route_role.name='Kundensupport') OR EXISTS (SELECT 1 FROM team_members support_tm WHERE support_tm.user_id=route_user.id AND support_tm.team_id=` + supportTeamSQL + `)) AND NOT EXISTS (SELECT 1 FROM team_members other_tm WHERE other_tm.user_id=route_user.id AND other_tm.team_id IS DISTINCT FROM ` + supportTeamSQL + `))`
 
-const externalResponsibilitySQL = `(CASE WHEN conversations.assigned_team_id IS NOT NULL THEN COALESCE(conversations.assigned_team_id<>` + supportTeamSQL + `,TRUE) ELSE EXISTS (SELECT 1 FROM conversation_assignees route_ca JOIN users route_user ON route_user.id=route_ca.user_id WHERE route_ca.conversation_id=conversations.id AND route_user.enabled AND route_user.deleted_at IS NULL AND route_user.type='agent' AND NOT (` + supportOnlyUserSQL + `)) END)`
+const externalResponsibilitySQL = `(CASE WHEN conversations.assigned_team_id IS NOT NULL THEN COALESCE(conversations.assigned_team_id<>` + supportTeamSQL + `,TRUE) ELSE EXISTS (SELECT 1 FROM conversation_assignees route_ca JOIN users route_user ON route_user.id=route_ca.user_id WHERE route_ca.conversation_id=conversations.id AND NOT COALESCE(conversations.custom_attributes->'_mention_assignee_users','[]'::jsonb) @> jsonb_build_array(route_ca.user_id) AND route_user.enabled AND route_user.deleted_at IS NULL AND route_user.type='agent' AND NOT (` + supportOnlyUserSQL + `)) END)`
 const redistributedSQL = `(` + customerTagSQL + ` AND ` + externalResponsibilitySQL + `)`
 const activeRedistributedSQL = `(` + redistributedSQL + ` AND COALESCE(conversation_statuses.category IN ('open','waiting'),FALSE))`
 
@@ -71,6 +71,7 @@ func populateCustomerRoutes(q sqlx.Queryer, items []models.ConversationListItem)
 }
 
 type customerAssignment struct {
+	bulk            bool
 	kind            string
 	users           []int
 	team            int
@@ -103,6 +104,8 @@ func (c *Manager) mutateCustomerAssignment(uuid string, change customerAssignmen
 	if err = tx.Get(&wasExternal, `SELECT `+externalResponsibilitySQL+` FROM conversations WHERE uuid=$1`, uuid); err != nil {
 		return true, err
 	}
+	before.CustomerTicket = true
+	before.CustomerRedistributed = wasExternal
 	spam, err := conversationHasSpam(tx, uuid)
 	if err != nil {
 		return true, err
@@ -131,6 +134,11 @@ func (c *Manager) mutateCustomerAssignment(uuid string, change customerAssignmen
 	if err := checkExpectedAssignees(users, change.expectedUsers); err != nil {
 		return true, err
 	}
+	if change.bulk {
+		if err := c.validateBulkAssignees(tx, before, change.users, users); err != nil {
+			return true, err
+		}
+	}
 	team := before.AssignedTeamID.Int
 	switch change.kind {
 	case "users":
@@ -156,6 +164,9 @@ func (c *Manager) mutateCustomerAssignment(uuid string, change customerAssignmen
 			return true, envelope.NewError(envelope.InputError, "Invalid customer assignee", nil)
 		}
 	}
+	if err := validateActiveAssignees(tx, users); err != nil {
+		return true, err
+	}
 	var supportIDs []int
 	if err = tx.Select(&supportIDs, `SELECT id FROM teams WHERE name='Kundensupport' ORDER BY id`); err != nil {
 		return true, err
@@ -176,15 +187,21 @@ func (c *Manager) mutateCustomerAssignment(uuid string, change customerAssignmen
 			return true, envelope.NewError(envelope.InputError, "Invalid team", nil)
 		}
 	}
+	var mentionAttrs map[string]any
+	if err := json.Unmarshal(before.CustomAttributes, &mentionAttrs); err != nil {
+		return true, err
+	}
+	mentionUsers := attributeUserIDs(mentionAttrs[mentionAssigneeKey])
+	routingUsers := slices.DeleteFunc(append([]int{}, users...), func(id int) bool { return slices.Contains(mentionUsers, id) })
 	// Explicit employee assignment can leave a support team when the selected
 	// employees cannot unambiguously work in that context. External team context
 	// always wins, including for employees who also belong to support.
-	if change.kind == "users" && team == support && support > 0 && len(users) > 0 {
+	if change.kind == "users" && team == support && support > 0 && len(routingUsers) > 0 {
 		var supportMembers int
-		if err = tx.Get(&supportMembers, `SELECT count(*) FROM team_members WHERE team_id=$1 AND user_id=ANY($2::bigint[])`, support, pq.Array(users)); err != nil {
+		if err = tx.Get(&supportMembers, `SELECT count(*) FROM team_members WHERE team_id=$1 AND user_id=ANY($2::bigint[])`, support, pq.Array(routingUsers)); err != nil {
 			return true, err
 		}
-		if supportMembers != len(users) {
+		if supportMembers != len(routingUsers) {
 			team = 0
 		}
 	}
@@ -202,6 +219,9 @@ func (c *Manager) mutateCustomerAssignment(uuid string, change customerAssignmen
 	if err = tx.Get(&external, `SELECT `+externalResponsibilitySQL+` FROM conversations WHERE uuid=$1`, uuid); err != nil {
 		return true, err
 	}
+	if change.bulk && (team != before.AssignedTeamID.Int || external != wasExternal) {
+		return true, envelope.NewError(envelope.ConflictError, "Ticket routing changed. Reload the ticket before selecting all employees.", nil)
+	}
 	returning := change.kind == "return" || (wasExternal && !external)
 	if returning {
 		// Explicit return and loss of the last external responsibility belong to
@@ -217,7 +237,7 @@ func (c *Manager) mutateCustomerAssignment(uuid string, change customerAssignmen
 			users = nil
 		} else {
 			var onlySupport bool
-			if err = tx.Get(&onlySupport, `SELECT NOT EXISTS(SELECT 1 FROM users route_user WHERE route_user.id=ANY($1::bigint[]) AND NOT (`+supportOnlyUserSQL+`))`, pq.Array(users)); err != nil {
+			if err = tx.Get(&onlySupport, `SELECT NOT EXISTS(SELECT 1 FROM users route_user WHERE route_user.id=ANY($1::bigint[]) AND NOT (`+supportOnlyUserSQL+`))`, pq.Array(routingUsers)); err != nil {
 				return true, err
 			}
 			if !onlySupport {
@@ -244,28 +264,28 @@ func (c *Manager) mutateCustomerAssignment(uuid string, change customerAssignmen
 	if err = json.Unmarshal(before.CustomAttributes, &attrs); err != nil {
 		return true, err
 	}
-	// Extend the existing durable visibility behavior to customer team assignment.
-	// Only a real assignment adds visibility; identical requests never re-add it.
-	visible, _ := attrs["visible_users"].([]any)
-	add := []int{}
+	// Track only new bulk-derived visibility; ordinary historical sharing stays intact.
+	addedUsers := []int{}
 	for _, id := range users {
 		if !slices.Contains(before.AssignedUserIDs, int64(id)) {
-			add = append(add, id)
+			addedUsers = append(addedUsers, id)
 		}
 	}
+	syncAssignmentVisibility(attrs, users, change.bulk, addedUsers)
 	if team > 0 && team != before.AssignedTeamID.Int {
 		var members []int
 		if err = tx.Select(&members, `SELECT u.id FROM users u JOIN team_members tm ON tm.user_id=u.id WHERE tm.team_id=$1 AND u.type='agent' AND u.enabled AND u.deleted_at IS NULL`, team); err != nil {
 			return true, err
 		}
-		add = append(add, members...)
-	}
-	for _, id := range add {
-		if !slices.ContainsFunc(visible, func(v any) bool { return v == float64(id) || v == id }) {
-			visible = append(visible, id)
+		visible := attributeUserIDs(attrs["visible_users"])
+		for _, id := range members {
+			if !slices.Contains(visible, id) {
+				visible = append(visible, id)
+			}
 		}
+		attrs["visible_users"] = visible
+		retainExplicitVisibility(attrs, members)
 	}
-	attrs["visible_users"] = visible
 	raw, err := json.Marshal(attrs)
 	if err != nil {
 		return true, err
@@ -367,6 +387,7 @@ func (c *Manager) mutateConversationVisibility(uuid string, userIDs []int, remov
 		visible = []any{}
 	}
 	attrs["visible_users"] = visible
+	retainExplicitVisibility(attrs, userIDs)
 	raw, err := json.Marshal(attrs)
 	if err != nil {
 		return err

@@ -235,10 +235,8 @@ func TestCustomerAccessLifecycleHTTP(t *testing.T) {
 	if err = conv.ReturnCustomerToSupport(uuid, actor); err != nil {
 		t.Fatal(err)
 	}
-	for len(client.Send) > 0 {
-		<-client.Send
-	}
-	call("PUT", base+"/remove-visible-user", 103, 200, `{"user_id":101}`)
+	// Returning already revokes the assignment/team-only reader. Check that event
+	// before a later idempotent visibility removal can mask its timing.
 	// An already-open subscriber receives only UUID + revocation, no attrs/content.
 	revoked := false
 	for len(client.Send) > 0 {
@@ -254,6 +252,7 @@ func TestCustomerAccessLifecycleHTTP(t *testing.T) {
 	if !revoked || len(hub.ListSubscribers(uuid)) != 0 {
 		t.Fatal("revoked subscriptions were retained")
 	}
+	call("PUT", base+"/remove-visible-user", 103, 200, `{"user_id":101}`)
 	conv.BroadcastMessageUpdate(uuid, msgUUID, map[string]any{"content": "new-secret"})
 	conv.BroadcastConversationUpdate(uuid, map[string]any{"subject": "new-secret"})
 	conv.BroadcastContactUpdate(105, map[string]any{"email": "new-secret"})

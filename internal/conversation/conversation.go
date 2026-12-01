@@ -852,43 +852,6 @@ func (c *Manager) GetCreatedConversationsList(
 	)
 }
 
-// InsertMentions turns private-note mentions into ticket assignments. The
-// assignment is the durable action and produces assignment notifications;
-// separate mention records and the former mention inbox are no longer used.
-func (c *Manager) InsertMentions(conversationID, messageID, mentionedByUserID int, mentions []models.MentionInput) error {
-	conversationUUID, err := c.GetConversationUUID(conversationID)
-	if err != nil {
-		return err
-	}
-	actor, err := c.userStore.GetAgent(mentionedByUserID, "")
-	if err != nil {
-		return err
-	}
-	conversation, err := c.GetConversation(0, conversationUUID, "")
-	if err != nil {
-		return err
-	}
-
-	assigneeIDs := make([]int, 0, len(conversation.AssignedUserIDs)+len(mentions))
-	for _, id := range conversation.AssignedUserIDs {
-		assigneeIDs = append(assigneeIDs, int(id))
-	}
-	if len(assigneeIDs) == 0 && conversation.AssignedUserID.Valid {
-		assigneeIDs = append(assigneeIDs, conversation.AssignedUserID.Int)
-	}
-
-	for _, mention := range mentions {
-		switch mention.Type {
-		case models.MentionTypeAgent:
-			assigneeIDs = append(assigneeIDs, mention.ID)
-		default:
-			c.lo.Warn("only agent mentions can create assignments", "type", mention.Type)
-		}
-	}
-
-	return c.SetConversationUserAssignees(conversationUUID, assigneeIDs, actor)
-}
-
 func (c *Manager) GetViewConversationsList(viewingUserID, userID int, teamIDs []int, listType []string, order, orderBy, filters string, page, pageSize int) ([]models.ConversationListItem, error) {
 	return c.getFolderAwareConversations(viewingUserID, userID, teamIDs, listType, order, orderBy, filters, page, pageSize, 0)
 }
@@ -1121,6 +1084,16 @@ func (c *Manager) UpdateConversationUserAssignee(uuid string, assigneeID int, ac
 // legacy assigned_user_id is updated to the first selected user only as a
 // compatibility projection for integrations not migrated yet.
 func (c *Manager) SetConversationUserAssignees(uuid string, assigneeIDs []int, actor umodels.User, expected ...[]int) error {
+	return c.setConversationUserAssignees(uuid, assigneeIDs, actor, false, expected...)
+}
+
+// SetBulkConversationUserAssignees shares the canonical transaction, CAS, hooks
+// and v2.27.0 jobs. The request flag is never stored as an assignment type.
+func (c *Manager) SetBulkConversationUserAssignees(uuid string, assigneeIDs []int, actor umodels.User, expected []int) error {
+	return c.setConversationUserAssignees(uuid, assigneeIDs, actor, true, expected)
+}
+
+func (c *Manager) setConversationUserAssignees(uuid string, assigneeIDs []int, actor umodels.User, bulk bool, expected ...[]int) error {
 	unique := make([]int, 0, len(assigneeIDs))
 	seen := make(map[int]struct{}, len(assigneeIDs))
 	for _, id := range assigneeIDs {
@@ -1133,7 +1106,7 @@ func (c *Manager) SetConversationUserAssignees(uuid string, assigneeIDs []int, a
 		}
 	}
 
-	if handled, err := c.mutateCustomerAssignment(uuid, customerAssignment{kind: "users", users: unique, expectedUsers: expected}, actor); handled {
+	if handled, err := c.mutateCustomerAssignment(uuid, customerAssignment{kind: "users", users: unique, expectedUsers: expected, bulk: bulk}, actor); handled {
 		return err
 	}
 
@@ -1147,6 +1120,17 @@ func (c *Manager) SetConversationUserAssignees(uuid string, assigneeIDs []int, a
 	var rawAttrs []byte
 	if err := tx.QueryRowx(`SELECT id, custom_attributes FROM conversations WHERE uuid = $1 FOR UPDATE`, uuid).Scan(&conversationID, &rawAttrs); err != nil {
 		return err
+	}
+	// Classification can change after the customer-path probe releases its
+	// lock. A bulk edit must not cross into that context via the ordinary path.
+	if bulk {
+		var customer bool
+		if err := tx.Get(&customer, `SELECT `+customerTagSQL+` FROM conversations WHERE uuid=$1`, uuid); err != nil {
+			return err
+		}
+		if customer {
+			return envelope.NewError(envelope.ConflictError, "Ticket context changed. Reload the ticket before selecting all employees.", nil)
+		}
 	}
 
 	var previous []int
@@ -1167,33 +1151,29 @@ func (c *Manager) SetConversationUserAssignees(uuid string, assigneeIDs []int, a
 		}
 	}
 
+	if bulk {
+		var conv models.Conversation
+		if err := tx.Stmtx(c.q.GetConversation).Get(&conv, 0, uuid, ""); err != nil {
+			return err
+		}
+		if err := c.validateBulkAssignees(tx, conv, unique, previous); err != nil {
+			return err
+		}
+	}
+	// Validate active identities under the assignment lock, including internal callers.
+	if err := validateActiveAssignees(tx, unique); err != nil {
+		return err
+	}
 	if err := replaceUserAssignees(tx, conversationID, unique, actor.ID); err != nil {
 		return err
 	}
 
 	attrs := map[string]any{}
 	_ = json.Unmarshal(rawAttrs, &attrs)
-	visible, _ := attrs["visible_users"].([]any)
-	visibleSet := map[int]bool{}
-	for _, value := range visible {
-		switch v := value.(type) {
-		case float64:
-			visibleSet[int(v)] = true
-		case int:
-			visibleSet[v] = true
-		}
-	}
-	visibilityChanged := false
-	for _, id := range unique {
-		if !visibleSet[id] {
-			visible = append(visible, id)
-			visibleSet[id] = true
-			visibilityChanged = true
-		}
-	}
-	if visibilityChanged {
-		attrs["visible_users"] = visible
-	}
+	oldVisible := attributeUserIDs(attrs["visible_users"])
+	oldDerived := attributeUserIDs(attrs[assignmentVisibilityKey])
+	syncAssignmentVisibility(attrs, unique, bulk)
+	visibilityChanged := !slices.Equal(oldVisible, attributeUserIDs(attrs["visible_users"])) || !slices.Equal(oldDerived, attributeUserIDs(attrs[assignmentVisibilityKey]))
 	attrsJSON, err := json.Marshal(attrs)
 	if err != nil {
 		return err
@@ -1270,7 +1250,7 @@ func (c *Manager) afterUserAssignedHooks(uuid string, assigneeID int, actor umod
 	attrs := map[string]any{}
 	_ = json.Unmarshal(conversation.CustomAttributes, &attrs)
 
-	if private, ok := attrs["private"].(bool); ok && private && !conversation.CustomerTicket {
+	if private, ok := attrs["private"].(bool); ok && private && !conversation.CustomerTicket && !slices.Contains(attributeUserIDs(attrs["visible_users"]), assigneeID) {
 
 		if err := c.AddVisibleUser(uuid, assigneeID); err != nil {
 			return err
@@ -1368,6 +1348,18 @@ func (c *Manager) UpdateConversationTeamAssignee(uuid string, teamID int, actor 
 	}
 	if previousAssignedTeamID != teamID {
 		if err = replaceUserAssignees(tx, conversation.ID, nil, actor.ID); err != nil {
+			return err
+		}
+		attrs := map[string]any{}
+		if err := json.Unmarshal(conversation.CustomAttributes, &attrs); err != nil {
+			return err
+		}
+		syncAssignmentVisibility(attrs, nil, false)
+		raw, err := json.Marshal(attrs)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE conversations SET custom_attributes=$2 WHERE id=$1`, conversation.ID, raw); err != nil {
 			return err
 		}
 	}
@@ -1807,57 +1799,18 @@ func (m *Manager) NotifyMention(conversationUUID string, message models.Message,
 		return
 	}
 
-	// Collect all user IDs to notify (avoid duplicates).
-	recipientIDMap := make(map[int]struct{})
-
-	for _, mention := range mentions {
-
-		if mention.Type == "all" {
-
-			agents, err := m.userStore.GetAgents()
-
-			if err != nil {
-				m.lo.Error(
-					"error loading agents for @all notification",
-					"error", err,
-				)
-				continue
-			}
-
-			for _, agent := range agents {
-
-				if !agent.Enabled {
-					continue
-				}
-
-				recipientIDMap[agent.ID] = struct{}{}
-			}
-
-			continue
-		}
-
-		if mention.Type == models.MentionTypeAgent {
-			// Direct user mention.
-			recipientIDMap[mention.ID] = struct{}{}
-		} else if mention.Type == models.MentionTypeTeam {
-			// Team mention - expand to all team members.
-			members, err := m.teamStore.GetMembers(mention.ID)
-			if err != nil {
-				m.lo.Error("error fetching team members for mention notification", "team_id", mention.ID, "error", err)
-				continue
-			}
-			for _, member := range members {
-				recipientIDMap[member.ID] = struct{}{}
-			}
-		}
+	// Reauthorize immediately before dispatch; the dispatcher repeats the ACL at delivery.
+	recipients, err := m.resolveMentionRecipients(conversation, mentions)
+	if err != nil {
+		m.lo.Error("resolving mention recipients", "error", err)
+		return
 	}
-
-	// Don't notify the person who made the mention.
-	delete(recipientIDMap, mentionedByUserID)
-
-	userIDs := make([]int, 0, len(recipientIDMap))
-	for userID := range recipientIDMap {
-		userIDs = append(userIDs, userID)
+	userIDs := make([]int, 0, len(recipients))
+	for _, recipient := range recipients {
+		agent, err := m.userStore.GetAgent(recipient.ID, "")
+		if err == nil && recipient.ID != mentionedByUserID && authz.CanReadConversation(agent, conversation) {
+			userIDs = append(userIDs, recipient.ID)
+		}
 	}
 
 	recipientIDs, emails := m.buildRecipientEmails(userIDs, func(recipient umodels.User) (string, string, error) {

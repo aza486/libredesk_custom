@@ -23,6 +23,7 @@
         <CommandEmpty>{{ $t('globals.messages.notFound') }}</CommandEmpty>
         <CommandList>
           <CommandGroup>
+            <slot name="before-items" />
             <CommandItem
               v-for="item in visibleItems"
               :key="item.value"

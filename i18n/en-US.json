@@ -1,4 +1,5 @@
 {
+  "conversation.employees.all": "All",
   "conversation.internalMessage": "Internal message",
   "conversation.internalStored": "Stored internally – no email delivery",
   "conversation.storeInternal": "Store internally",

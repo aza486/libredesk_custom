@@ -63,6 +63,17 @@
     font-weight: 500;
   }
 
+  // Batch mentions remain ordinary removable nodes with their full accessible
+  // name/title, while large selections wrap as compact chips in the editor.
+  .ld-mention[data-compact='true'] {
+    display: inline-block;
+    max-width: 12ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+  }
+
   .image-resizer {
     display: inline-block;
     position: relative;

@@ -843,3 +843,19 @@ test('form edits survive normal/fullscreen remounts and background defaults, and
     to: ['corrected@example.com', 'other@example.com'], cc: ['cc@example.com'], bcc: ['hidden@example.com'], recipients_confirmed: true
   }))
 })
+
+for (const expanded of [false, true]) {
+  test(`private note sends only current draft mention chips (${expanded ? 'expanded' : 'standard'} editor)`, async () => {
+    click('Private note')
+    await flush()
+    mocks.draft.htmlContent.value = '<p><span data-type="agent" data-id="300" data-label="Employee">@Employee</span></p>'
+    await flush()
+    if (expanded) { root.querySelector('[data-expand]').click(); await flush() }
+    expect(mocks.api.sendMessage).not.toHaveBeenCalled()
+    click('Send')
+    await flush()
+    expect(mocks.api.sendMessage).toHaveBeenCalledWith('conversation', expect.objectContaining({
+      private: true, mentions: [{ type: 'agent', id: 300 }]
+    }))
+  })
+}

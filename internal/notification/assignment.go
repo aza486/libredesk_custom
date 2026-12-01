@@ -120,6 +120,19 @@ func (d *Dispatcher) processAssignment(ctx context.Context) (bool, error) {
  ON CONFLICT DO NOTHING`, conv.ID, userID); err != nil {
 				return false, err
 			}
+			// A delivered mention already announces this assignment. Keep the durable
+			// job/deadline/cancellation and receipts, but avoid a second notification.
+			var mentioned bool
+			if err := tx.GetContext(ctx, &mentioned, `SELECT EXISTS(
+ SELECT 1 FROM conversation_assignees ca
+ JOIN conversation_mentions cm ON cm.conversation_id=ca.conversation_id AND cm.mentioned_user_id=ca.user_id
+ JOIN user_notifications n ON n.message_id=cm.message_id AND n.user_id=ca.user_id AND n.notification_type='mention'
+ WHERE ca.conversation_id=$1 AND ca.user_id=$2 AND cm.created_at>=ca.created_at AND n.created_at>=ca.created_at)`, conv.ID, userID); err != nil {
+				return false, err
+			}
+			if mentioned {
+				continue
+			}
 			var n models.UserNotification
 			if err := tx.GetContext(ctx, &n, `INSERT INTO user_notifications(user_id,notification_type,title,body,conversation_id,meta) VALUES($1,'assignment',$2,$3,$4,'{}') RETURNING id,created_at,updated_at,user_id,notification_type,title,body,is_read,conversation_id,message_id,actor_id,meta`, userID, title, conv.Subject, conv.ID); err != nil {
 				return false, err

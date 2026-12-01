@@ -19,6 +19,8 @@
               <p class="text-sm font-medium">Zuweisungen</p>
               <UserMultiSelect
                 :model-value="selectedAssignees"
+                :allow-all="userStore.can('conversations:update_user_assignee')"
+                :all-items="allAssigneeOptions"
                 :items="agentOptions"
                 placeholder="Mitarbeiter hinzufügen"
                 @update:modelValue="updateAssignees"
@@ -241,6 +243,7 @@ const teamsStore = useTeamStore()
 const tagStore = useTagStore()
 const userStore = useUserStore()
 const tags = ref([])
+const allAssigneeOptions = ref([])
 const selectedAssigneeIDs = ref([])
 const selectedVisibleUserIDs = ref([])
 const originalAssigneeIDs = ref([])
@@ -320,6 +323,29 @@ const applySuggestedTag = (tag) => {
 }
 
 const priorityOptions = computed(() => conversationStore.priorityOptions)
+
+// Reload the eligible batch scope after routing changes; discard late ticket responses.
+watch(
+  () => [conversationStore.current?.uuid, conversationStore.current?.assigned_team_id,
+    conversationStore.current?.customer_redistributed, userStore.can('conversations:update_user_assignee')],
+  async ([uuid, , , canAssign], _, onCleanup) => {
+    let stale = false
+    onCleanup(() => { stale = true })
+    allAssigneeOptions.value = []
+    if (!uuid || !canAssign) return
+    try {
+      const response = await api.getConversationEmployees(uuid, 'assignment')
+      if (!stale) allAssigneeOptions.value = response.data.data.map((u) => ({
+        value: String(u.id), label: `${u.first_name} ${u.last_name}`.trim(),
+        type: u.type, enabled: u.enabled, avatar_url: u.avatar_url
+      }))
+    } catch (error) {
+      if (!stale) emitter.emit(EMITTER_EVENTS.SHOW_TOAST, {
+        variant: 'destructive', description: handleHTTPError(error).message
+      })
+    }
+  }, { immediate: true }
+)
 
 const agentOptions = computed(() => {
   const isMe = (option) => String(option.value) === String(userStore.userID)
@@ -429,14 +455,14 @@ const canUndoAssignees = computed(
   () => !sameUserIDs(selectedAssigneeIDs.value, originalAssigneeIDs.value)
 )
 
-const updateAssignees = (users) => {
+const updateAssignees = (users, { bulk = false } = {}) => {
   const ids = normalizeUserIDs(users.map((user) => user.value))
   if (sameUserIDs(ids, selectedAssigneeIDs.value)) return
   selectedAssigneeIDs.value = ids
-  saveAssignees(ids)
+  saveAssignees(ids, bulk)
 }
 
-const saveAssignees = (assigneeIDs) => {
+const saveAssignees = (assigneeIDs, bulk = false) => {
   const conversation = conversationStore.current
   if (!conversation) return
   const uuid = conversation.uuid
@@ -448,7 +474,7 @@ const saveAssignees = (assigneeIDs) => {
     .catch(() => {})
     .then(async () => {
       try {
-        await api.setUserAssignees(uuid, ids, [...(savedAssigneeIDsByUUID.get(uuid) || [])])
+        await api.setUserAssignees(uuid, ids, [...(savedAssigneeIDsByUUID.get(uuid) || [])], bulk)
         savedAssigneeIDsByUUID.set(uuid, [...ids])
         if (conversationStore.current?.uuid !== uuid) return
         let actualIDs = ids

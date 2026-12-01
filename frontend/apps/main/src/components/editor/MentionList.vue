@@ -8,9 +8,11 @@
       :key="item.id"
       class="mention-item w-full text-left px-3 py-2 flex items-center gap-2 hover:bg-muted"
       :class="{ 'bg-muted': index === selectedIndex }"
+      :aria-pressed="item.selected === true"
       @click="selectItem(index)"
     >
-      <span v-if="item.type === 'team' ||  item.type === 'special'" class="text-lg">{{ item.emoji || '👥' }}</span>
+      <UsersRound v-if="item.type === 'all'" class="h-6 w-6" />
+      <span v-else-if="item.type === 'team'" class="text-lg">{{ item.emoji || '👥' }}</span>
       <Avatar v-else class="w-6 h-6">
         <AvatarImage :src="item.avatar_url" :alt="item.label" />
         <AvatarFallback class="text-xs">{{ getInitials(item.label) }}</AvatarFallback>
@@ -25,7 +27,8 @@
       >
         ★
       </span>
-      <span class="text-xs text-muted-foreground">{{ getTypeLabel(item.type ) }}</span>
+      <Check v-if="item.selected" class="h-4 w-4 shrink-0" />
+      <span class="text-xs text-muted-foreground">{{ getTypeLabel(item.type) }}</span>
     </button>
   </div>
   <div v-else-if="query" class="mention-list bg-background border rounded-lg shadow-lg p-3">
@@ -35,6 +38,7 @@
 
 <script setup>
 import { ref, watch, nextTick } from 'vue'
+import { UsersRound, Check } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { Avatar, AvatarFallback, AvatarImage } from '@shared-ui/components/ui/avatar'
 
@@ -69,14 +73,14 @@ const getInitials = (name) => {
 const getTypeLabel = (type) => {
   if (type === 'agent') return t('globals.terms.agent')
   if (type === 'team') return t('globals.terms.team')
-  if (type === 'special') return 'Alle'
+  if (type === 'all') return ''
   return type
 }
 
 const selectItem = (index) => {
   const item = props.items[index]
   if (item) {
-    props.command({ id: item.id, type: item.type, label: item.label })
+    props.command(item)
   }
 }
 

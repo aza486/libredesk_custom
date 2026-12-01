@@ -17,6 +17,14 @@
       <slot name="footer" v-bind="slotProps" />
     </template>
 
+    <template v-if="allowAll" #before-items>
+      <CommandItem value="action:select-all" @select="$emit('select-all')">
+        <UsersRound class="mr-2 h-7 w-7" />
+        <span>{{ t('conversation.employees.all') }}</span>
+        <Check class="ml-auto h-4 w-4" :class="allSelected ? 'opacity-100' : 'opacity-0'" />
+      </CommandItem>
+    </template>
+
     <!-- Items -->
     <template #item="{ item }">
       <div class="flex items-center gap-2">
@@ -112,6 +120,8 @@
 
 <script setup>
 import { computed } from 'vue'
+import { UsersRound, Check } from 'lucide-vue-next'
+import { CommandItem } from '@shared-ui/components/ui/command'
 import { storeToRefs } from 'pinia'
 import { useEmployeeFavoritesStore } from '@/stores/employeeFavorites'
 import { Avatar, AvatarImage, AvatarFallback } from '@shared-ui/components/ui/avatar'
@@ -126,6 +136,8 @@ const { favoriteAgents } = storeToRefs(favoritesStore)
 const { toggleFavorite } = favoritesStore
 
 const props = defineProps({
+  allowAll: Boolean,
+  allSelected: Boolean,
   modelValue: [String, Number, Object],
   placeholder: String,
   items: Array,
@@ -176,6 +188,6 @@ const isCurrentUser = (item) => {
   )
 }
 
-defineEmits(['update:modelValue', 'select'])
+defineEmits(['update:modelValue', 'select', 'select-all'])
 
 </script>

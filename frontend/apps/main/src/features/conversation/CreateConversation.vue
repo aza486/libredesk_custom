@@ -195,7 +195,10 @@
                     <template v-else>({{ $t('globals.terms.optional') }})</template>
                   </FormLabel>
                   <UserMultiSelect
-                    v-model="selectedInternalAssignees"
+                    :model-value="selectedInternalAssignees"
+                    @update:modelValue="updateInternalAssignees"
+                    :allow-all="conversationMode === 'internal' && userStore.can('conversations:update_user_assignee')"
+                    :all-items="internalAllOptions"
                     :items="uStore.options"
                     placeholder="Mitarbeiter hinzufügen"
                   />
@@ -346,6 +349,7 @@ import { useEmitter } from '@main/composables/useEmitter'
 import { handleHTTPError } from '@shared-ui/utils/http.js'
 import { useInboxStore } from '@main/stores/inbox'
 import { useUsersStore } from '@main/stores/users'
+import { useUserStore } from '@main/stores/user'
 import { useTeamStore } from '@main/stores/team'
 import {
   Select,
@@ -375,6 +379,7 @@ const dialogOpen = defineModel({
 const inboxStore = useInboxStore()
 const { t } = useI18n()
 const uStore = useUsersStore()
+const userStore = useUserStore()
 const teamStore = useTeamStore()
 const emitter = useEmitter()
 const isCramped = useIsComposerCramped()
@@ -389,7 +394,31 @@ const insertContent = ref('')
 const selectedContact = ref(null)
 const emailInputRef = ref(null)
 const conversationMode = ref('external')
+watch(conversationMode, async (mode, _, onCleanup) => {
+  let stale = false
+  onCleanup(() => { stale = true })
+  internalAllOptions.value = []
+  if (mode !== 'internal' || !userStore.can('conversations:update_user_assignee')) return
+  try {
+    const response = await api.getUsersCompact('internal-assignment')
+    if (!stale) internalAllOptions.value = response.data.data.map((u) => ({
+      value: String(u.id), label: `${u.first_name} ${u.last_name}`.trim(),
+      type: u.type, enabled: u.enabled, avatar_url: u.avatar_url
+    }))
+  } catch (error) {
+    if (!stale) emitter.emit(EMITTER_EVENTS.SHOW_TOAST, {
+      variant: 'destructive', description: handleHTTPError(error).message
+    })
+  }
+})
+
 const selectedInternalAssignees = ref([])
+const internalBulkSelection = ref(false)
+const internalAllOptions = ref([])
+const updateInternalAssignees = (users, { bulk = false } = {}) => {
+  selectedInternalAssignees.value = users
+  if (bulk) internalBulkSelection.value = true
+}
 const hasTeam = computed(() => {
   return !!form.values.team_id
 })
@@ -545,6 +574,10 @@ const createConversation = form.handleSubmit(async (values) => {
 
     if (conversationMode.value === 'internal') {
       values.agent_id = internalAssigneeIDs[0] || null
+      if (internalAssigneeIDs.length) {
+        values.agent_ids = internalAssigneeIDs
+        values.bulk_selection = internalBulkSelection.value
+      }
 
       if (!values.agent_id && !values.team_id) {
         emitter.emit(EMITTER_EVENTS.SHOW_TOAST, {
@@ -582,9 +615,6 @@ const createConversation = form.handleSubmit(async (values) => {
     const conversation = await api.createConversation(values)
     const conversationUUID = conversation.data.data.uuid
 
-    if (conversationMode.value === 'internal' && internalAssigneeIDs.length > 0) {
-      await api.setUserAssignees(conversationUUID, internalAssigneeIDs)
-    }
 
     // Get macro from context, and set if any actions are available.
     const macro = conversationStore.getMacro(MACRO_CONTEXT.NEW_CONVERSATION)

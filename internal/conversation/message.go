@@ -647,16 +647,8 @@ func (m *Manager) sendPrivateNote(media []mmodels.Media, senderID int, conversat
 		Media:            media,
 		Meta:             meta,
 	}
-	if err := m.InsertMessage(&message); err != nil {
+	if err := m.insertMessageWithMentions(&message, false, mentions); err != nil {
 		return models.Message{}, err
-	}
-
-	// Mentions extend the ticket's assignee list and use assignment
-	// notifications; there is no separate mentions inbox anymore.
-	if len(mentions) > 0 {
-		if err := m.InsertMentions(message.ConversationID, message.ID, senderID, mentions); err != nil {
-			m.lo.Error("error applying mention assignments", "error", err)
-		}
 	}
 
 	return message, nil
@@ -826,6 +818,10 @@ func (m *Manager) InsertMessage(message *models.Message) error {
 
 // spamDetection is an internal capability, never derived from message metadata.
 func (m *Manager) insertMessage(message *models.Message, spamDetection bool) error {
+	return m.insertMessageWithMentions(message, spamDetection, nil)
+}
+
+func (m *Manager) insertMessageWithMentions(message *models.Message, spamDetection bool, mentions []models.MentionInput) error {
 	if message.Private {
 		message.Status = models.MessageStatusSent
 	}
@@ -857,6 +853,12 @@ func (m *Manager) insertMessage(message *models.Message, spamDetection bool) err
 	}
 	defer tx.Rollback()
 
+	if len(mentions) > 0 {
+		if _, _, err := m.lockMentionContext(tx, message.ConversationUUID, message.SenderID); err != nil {
+			return err
+		}
+	}
+
 	if spamDetection {
 		if err := lockSpamDetectionNote(tx, message); err != nil {
 			return err
@@ -879,9 +881,21 @@ func (m *Manager) insertMessage(message *models.Message, spamDetection bool) err
 		return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
+	var addedMentions []models.MentionInput
+	if len(mentions) > 0 {
+		addedMentions, err = m.insertMentionsTx(tx, message, message.SenderID, mentions)
+		if err != nil {
+			return err
+		}
+	}
+
 	if err := tx.Commit(); err != nil {
 		m.lo.Error("error committing message insert transaction", "error", err)
 		return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
+	}
+
+	if len(addedMentions) > 0 {
+		m.afterMentionsCommitted(*message, addedMentions, message.SenderID)
 	}
 
 	// Add this user as a participant if not already present.

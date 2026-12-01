@@ -13,6 +13,7 @@ export const useUsersStore = defineStore('users', () => {
         label: user.first_name + ' ' + user.last_name,
         value: String(user.id),
         type: user.type,
+        enabled: user.enabled,
         avatar_url: user.avatar_url,
         availability_status: user.availability_status,
 

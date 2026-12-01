@@ -100,9 +100,24 @@ const CustomYoutube = Youtube.extend({
 
 // Carry a 'type' attribute to distinguish agent from team mentions.
 const CustomMention = Mention.extend({
+  // The existing type attribute renders data-type=agent/team/all. Recognize
+  // those spans as mention nodes when reopening a draft or changing editors.
+  parseHTML() {
+    return [
+      ...(this.parent?.() ?? []),
+      ...['agent', 'team', 'all'].map((type) => ({ tag: `span[data-type="${type}"][data-id]` }))
+    ]
+  },
   addAttributes() {
     return {
       ...this.parent?.(),
+      compact: {
+        default: false,
+        parseHTML: (element) => element.getAttribute('data-compact') === 'true',
+        renderHTML: (attributes) => attributes.compact
+          ? { 'data-compact': 'true', title: `@${attributes.label}`, 'aria-label': `@${attributes.label}` }
+          : {}
+      },
       type: {
         default: null,
         parseHTML: (element) => element.getAttribute('data-type'),

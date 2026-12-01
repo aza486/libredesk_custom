@@ -195,7 +195,9 @@ import MessageTemplatesMenu from '@/features/message-templates/MessageTemplatesM
 import { useI18n } from 'vue-i18n'
 import { validateEmail } from '@shared-ui/utils/string'
 import { useMacroStore } from '@main/stores/macro'
-import { useUsersStore } from '@main/stores/users'
+import api from '@/api'
+import { handleHTTPError } from '@shared-ui/utils/http'
+import { buildMentionSuggestions, editorMentionIDs } from '@/components/editor/mentionItems'
 
 const isStoredInternal = computed(() => conversationStore.current?.contact_id === 0 && conversationStore.current?.custom_attributes?.internal === true)
 const messageType = defineModel('messageType', { default: 'reply' })
@@ -208,46 +210,28 @@ const htmlContent = defineModel('htmlContent', { default: '' })
 const textContent = defineModel('textContent', { default: '' })
 const mentions = defineModel('mentions', { default: () => [] })
 const macroStore = useMacroStore()
-const usersStore = useUsersStore()
 const favoritesStore = useEmployeeFavoritesStore()
 const selectedTemplateId = defineModel('selectedTemplateId', { default: null })
 
 // Get suggestions for the mention dropdown
-const getSuggestions = async (query) => {
+const getSuggestions = async (query, editor) => {
   // Only show suggestions in private note mode
   if (messageType.value !== 'private_note') {
     return []
   }
 
-  await usersStore.fetchUsers()
-
-  const q = query.toLowerCase()
-
-  const favoriteAgents = favoritesStore.favoriteAgents
-
-  const users = usersStore.users
-    .filter((u) => u.enabled && u.type !== 'ai_assistant')
-    .filter((u) => `${u.first_name} ${u.last_name}`.toLowerCase().includes(q))
-    .map((u) => ({
-      id: u.id,
-      type: 'agent',
-      label: `${u.first_name} ${u.last_name}`.trim(),
-      avatar_url: u.avatar_url,
-      favorite: favoriteAgents.includes(String(u.id))
-    }))
-
-  users.sort((a, b) => {
-    const aFav = favoriteAgents.includes(String(a.id))
-
-    const bFav = favoriteAgents.includes(String(b.id))
-
-    if (aFav && !bFav) return -1
-    if (!aFav && bFav) return 1
-
-    return a.label.localeCompare(b.label)
-  })
-
-  return users.slice(0, 25)
+  const uuid = conversationStore.current?.uuid
+  if (!uuid) return []
+  let response
+  try { response = await api.getConversationEmployees(uuid, 'mention') } catch (error) {
+    if (conversationStore.current?.uuid === uuid) emitter.emit(EMITTER_EVENTS.SHOW_TOAST, {
+      variant: 'destructive', description: handleHTTPError(error).message
+    })
+    return []
+  }
+  if (conversationStore.current?.uuid !== uuid || messageType.value !== 'private_note') return []
+  return buildMentionSuggestions(response.data.data, favoritesStore.favoriteAgents, query,
+    t('conversation.employees.all'), editorMentionIDs(editor))
 }
 
 // Handle mentions changed from editor

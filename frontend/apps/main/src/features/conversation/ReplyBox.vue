@@ -267,6 +267,7 @@
 
 <script setup>
 import { useEventListener } from '@vueuse/core'
+import { mentionInputsFromHTML } from '@main/components/editor/mentionItems'
 import { ref, watch, computed, shallowRef, toRaw, nextTick, onMounted, onUnmounted } from 'vue'
 import { handleHTTPError } from '@shared-ui/utils/http.js'
 import { EMITTER_EVENTS } from '@main/constants/emitterEvents.js'
@@ -942,7 +943,7 @@ const processSend = async (
       (aiResponse.value.response_source !== 'human' || feedbackRecord.value?.phase === 'composing')
       ? { ...aiResponse.value } : null
     const savedAttachmentIDs = mediaFiles.value.map((file) => file.id)
-    const savedMentions = [...mentions.value]
+    const savedMentions = isPrivate ? mentionInputsFromHTML(savedContent) : []
     const savedTemplateID = selectedTemplateId.value
     const author = {
       id: userStore.userID,

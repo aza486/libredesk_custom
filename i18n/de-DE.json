@@ -1,4 +1,5 @@
 {
+  "conversation.employees.all": "Alle",
   "conversation.internalMessage": "Interne Nachricht",
   "conversation.internalStored": "Intern gespeichert – keine E-Mail-Zustellung",
   "conversation.storeInternal": "Intern speichern",

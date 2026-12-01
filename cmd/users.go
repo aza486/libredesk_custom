@@ -75,6 +75,25 @@ func handleGetAgents(r *fastglue.Request) error {
 // handleGetAgentsCompact returns all agents in a compact format.
 func handleGetAgentsCompact(r *fastglue.Request) error {
 	var app = r.Context.(*App)
+	if purpose := string(r.RequestCtx.QueryArgs().Peek("purpose")); purpose != "" {
+		if purpose != "internal-assignment" {
+			return sendErrorEnvelope(r, envelope.NewError(envelope.InputError, "Invalid employee selection purpose", nil))
+		}
+		actor := r.RequestCtx.UserValue("user").(amodels.User)
+		current, err := app.user.GetAgent(actor.ID, "")
+		if err != nil {
+			return sendErrorEnvelope(r, err)
+		}
+		if !current.Enabled || !slices.Contains(current.Permissions, "conversations:write") || !slices.Contains(current.Permissions, "conversations:update_user_assignee") {
+			return sendErrorEnvelope(r, envelope.NewError(envelope.PermissionError, "Permission denied", nil))
+		}
+		employees, err := app.conversation.InternalAssignmentEmployees()
+		if err != nil {
+			return sendErrorEnvelope(r, err)
+		}
+		return r.SendEnvelope(employees)
+	}
+
 	agents, err := app.user.GetAgentsCompact()
 	if err != nil {
 		return sendErrorEnvelope(r, err)

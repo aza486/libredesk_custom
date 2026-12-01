@@ -52,7 +52,7 @@ describe('Assignment notifications in the existing panel', () => {
     })
     cy.contains('A new ticket was assigned to team Support.').click()
     cy.wait('@read')
-    cy.then(() => {
+    cy.wrap(null).should(() => {
       expect(store.unreadCount).to.eq(0)
       expect(store.notifications[0].is_read).to.eq(true)
       expect(router.currentRoute.value.params.uuid).to.eq('ticket-41')

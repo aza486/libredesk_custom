@@ -86,6 +86,8 @@ func (m *Manager) BroadcastConversationUpdate(conversationUUID string, data map[
 // A tag can move a ticket into a list that did not subscribe to it yet.
 // Notify all currently authorized connected agents, using the existing ACL.
 func (m *Manager) broadcastTagMembershipUpdate(uuid string, data map[string]any) {
+	// Routing/membership updates also revoke existing open/list subscriptions.
+	m.authorizedConversationSubscribers(uuid)
 	m.addCustomerRouteUpdate(uuid, data)
 	data["uuid"] = uuid
 	userIDs := m.AuthorizedConnectedAgentIDs(uuid)
@@ -297,9 +299,8 @@ func (m *Manager) authorizedConversationSubscribers(uuid string) []*ws.Client {
 	if err != nil {
 		return nil
 	}
-	if !isPersonalConversation(conv.CustomAttributes) && !authz.IsCustomerConversation(conv) {
-		return clients
-	}
+	// Recheck every ticket type, including private internal tickets and ordinary
+	// assigned-only viewers, before sending a payload to an existing subscription.
 	out := make([]*ws.Client, 0, len(clients))
 	for _, client := range clients {
 		viewer, err := m.userStore.GetAgent(client.ID, "")

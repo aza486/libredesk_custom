@@ -31,6 +31,7 @@ type assigneeChangeReq struct {
 }
 
 type assigneesChangeReq struct {
+	BulkSelection       bool   `json:"bulk_selection"`
 	AssigneeIDs         []int  `json:"assignee_ids"`
 	PreviousAssigneeIDs *[]int `json:"previous_assignee_ids"`
 }
@@ -97,6 +98,8 @@ type tagsUpdateReq struct {
 }
 
 type createConversationRequest struct {
+	AssignedAgentIDs []int          `json:"agent_ids"`
+	BulkSelection    bool           `json:"bulk_selection"`
 	InboxID          int            `json:"inbox_id"`
 	AssignedAgentID  int            `json:"agent_id"`
 	AssignedTeamID   int            `json:"team_id"`
@@ -839,6 +842,15 @@ func handleSetUserAssignees(r *fastglue.Request) error {
 	if req.PreviousAssigneeIDs != nil {
 		expected = append(expected, *req.PreviousAssigneeIDs)
 	}
+	if req.BulkSelection {
+		if req.PreviousAssigneeIDs == nil {
+			return sendErrorEnvelope(r, envelope.NewError(envelope.InputError, "Bulk assignment requires previous_assignee_ids", nil))
+		}
+		if err := app.conversation.SetBulkConversationUserAssignees(uuid, req.AssigneeIDs, user, *req.PreviousAssigneeIDs); err != nil {
+			return sendErrorEnvelope(r, err)
+		}
+		return r.SendEnvelope(true)
+	}
 	if err := app.conversation.SetConversationUserAssignees(uuid, req.AssigneeIDs, user, expected...); err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -1388,7 +1400,7 @@ func handleCreateConversation(r *fastglue.Request) error {
 
 		visibleUsers := []int{auser.ID}
 
-		if req.AssignedAgentID > 0 && req.AssignedAgentID != auser.ID {
+		if req.AssignedAgentID > 0 && req.AssignedAgentID != auser.ID && !req.BulkSelection {
 			visibleUsers = append(visibleUsers, req.AssignedAgentID)
 		}
 
@@ -1441,7 +1453,18 @@ func handleCreateConversation(r *fastglue.Request) error {
 			return sendErrorEnvelope(r, err)
 		}
 	}
-	if req.AssignedAgentID > 0 {
+	if req.AssignedAgentIDs != nil {
+		var assignErr error
+		if req.BulkSelection {
+			assignErr = app.conversation.SetBulkConversationUserAssignees(conversationUUID, req.AssignedAgentIDs, user, []int{})
+		} else {
+			assignErr = app.conversation.SetConversationUserAssignees(conversationUUID, req.AssignedAgentIDs, user)
+		}
+		if assignErr != nil {
+			_ = app.conversation.DeleteConversation(conversationUUID)
+			return sendErrorEnvelope(r, assignErr)
+		}
+	} else if req.AssignedAgentID > 0 {
 		if err := app.conversation.UpdateConversationUserAssignee(conversationUUID, req.AssignedAgentID, user); err != nil {
 			_ = app.conversation.DeleteConversation(conversationUUID)
 			return sendErrorEnvelope(r, err)
@@ -1497,6 +1520,32 @@ func validateCreateConversationRequest(req *createConversationRequest, app *App,
 		return err
 	}
 	internal, _ := req.CustomAttributes["internal"].(bool)
+	if req.AssignedAgentIDs != nil || req.BulkSelection {
+		if !internal || len(req.AssignedAgentIDs) == 0 {
+			return notificationInput("Multiple employee assignments require an internal ticket and employees")
+		}
+		unique := []int{}
+		for _, id := range req.AssignedAgentIDs {
+			if id <= 0 {
+				return notificationInput("Invalid employee")
+			}
+			if !slices.Contains(unique, id) {
+				unique = append(unique, id)
+			}
+			agent, err := app.user.GetAgent(id, "")
+			if err != nil {
+				return err
+			}
+			if !agent.Enabled || agent.Type != umodels.UserTypeAgent || (req.BulkSelection && !slices.Contains(agent.Permissions, "conversations:read")) {
+				return notificationInput("Employees must be active and eligible")
+			}
+		}
+		req.AssignedAgentIDs = unique
+		if req.AssignedAgentID != 0 && req.AssignedAgentID != unique[0] {
+			return notificationInput("Conflicting primary employee")
+		}
+		req.AssignedAgentID = unique[0]
+	}
 	if internal {
 		if err := prepareInternalConversation(req, app, actorID); err != nil {
 			return err

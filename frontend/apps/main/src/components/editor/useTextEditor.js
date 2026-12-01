@@ -33,7 +33,11 @@ export function useTextEditor({
 
     const traverse = (node) => {
       if (node.type === 'mention' && node.attrs) {
-        mentions.push({ id: node.attrs.id, type: node.attrs.type })
+        // Tiptap parses data-id from restored draft HTML as a string.
+        const id = Number(node.attrs.id)
+        if (Number.isSafeInteger(id) && (id > 0 || (id === 0 && node.attrs.type === 'all'))) {
+          mentions.push({ id, type: node.attrs.type })
+        }
       }
       if (node.content) node.content.forEach(traverse)
     }

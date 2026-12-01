@@ -2,7 +2,7 @@ package conversation
 
 var systemAttributeKeys = [...]string{
 	"private", "internal", "creator_id", "visible_users", "visibility_managers",
-	"customer_visibility", "access_mode", "owner_user_id", "_spam_previous_state",
+	assignmentVisibilityKey, mentionAssigneeKey, "customer_visibility", "access_mode", "owner_user_id", "_spam_previous_state",
 }
 
 // IsSystemAttribute identifies fields owned by ticket creation, visibility,

@@ -1,16 +1,18 @@
 import { VueRenderer } from '@tiptap/vue-3'
 import MentionList from './MentionList.vue'
+import { applyMentionSelection } from './mentionItems'
 
 export default {
   char: '@',
   allowSpaces: true,
+  command: applyMentionSelection,
 
   items: async ({ query, editor }) => {
     // Get the suggestion handler from editor options
     const getSuggestions = editor.options.editorProps?.getSuggestions
     if (!getSuggestions) return []
 
-    const items = await getSuggestions(query)
+    const items = await getSuggestions(query, editor)
     return items
   },
 

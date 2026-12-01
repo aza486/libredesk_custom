@@ -28,6 +28,9 @@
       :placeholder="placeholder"
       type="user"
       :keep-open="true"
+      :allow-all="allowAll && allUsers.length > 0"
+      :all-selected="allSelected"
+      @select-all="addAll"
       @select="addUser"
     />
   </div>
@@ -51,6 +54,8 @@ const props = defineProps({
     type: Array,
     default: () => []
   },
+  allowAll: Boolean,
+  allItems: { type: Array, default: null },
   readonly: Boolean,
   placeholder: {
     type: String,
@@ -66,6 +71,20 @@ const isSelected = (userId) =>
   props.modelValue.some((user) => String(user.value) === String(userId))
 const isLocked = (userId) => props.readonly || lockedValues.value.has(String(userId))
 const availableUsers = computed(() => props.items.filter((user) => !isSelected(user.value)))
+
+// Use the complete eligible list, independently of the combobox search/render cap.
+const allUsers = computed(() =>
+  (props.allItems ?? props.items).filter((user) => user.type === 'agent' && user.enabled === true)
+)
+const allSelected = computed(
+  () => allUsers.value.length > 0 && allUsers.value.every((user) => isSelected(user.value))
+)
+const addAll = () => {
+  if (props.readonly || allSelected.value) return
+  const merged = new Map(props.modelValue.map((user) => [String(user.value), user]))
+  allUsers.value.forEach((user) => merged.set(String(user.value), user))
+  emit('update:modelValue', [...merged.values()], { bulk: true })
+}
 
 const addUser = (user) => {
   if (isSelected(user.value)) return

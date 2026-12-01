@@ -266,7 +266,7 @@ const updateUser = (id, data) =>
     }
   })
 const getUsers = () => http.get('/api/v1/agents')
-const getUsersCompact = () => http.get('/api/v1/agents/compact')
+const getUsersCompact = (purpose) => http.get('/api/v1/agents/compact', { params: purpose ? { purpose } : undefined })
 const updateCurrentUser = (data) =>
   http.put('/api/v1/agents/me', data, {
     headers: {
@@ -333,9 +333,13 @@ const removeAssignee = (uuid, assignee_type) =>
   http.put(`/api/v1/conversations/${uuid}/assignee/${assignee_type}/remove`)
 const returnCustomerToSupport = (uuid) => http.put(`/api/v1/conversations/${uuid}/return-to-support`)
 
-const setUserAssignees = (uuid, assigneeIDs, previousAssigneeIDs) =>
+const getConversationEmployees = (uuid, purpose) =>
+  http.get(`/api/v1/conversations/${uuid}/employees`, { params: { purpose }, abortOnRoute: true })
+
+const setUserAssignees = (uuid, assigneeIDs, previousAssigneeIDs, bulk = false) =>
   http.put(`/api/v1/conversations/${uuid}/assignees/users`, {
     assignee_ids: assigneeIDs,
+    ...(bulk ? { bulk_selection: true } : {}),
     previous_assignee_ids: previousAssigneeIDs
   })
 const updateContactCustomAttribute = (uuid, data) =>
@@ -960,6 +964,7 @@ export default {
   searchContacts,
   removeAssignee,
   setUserAssignees,
+  getConversationEmployees,
   returnCustomerToSupport,
   getContacts,
   getContact,
