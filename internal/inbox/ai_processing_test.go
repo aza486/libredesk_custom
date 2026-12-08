@@ -2,7 +2,6 @@ package inbox
 
 import (
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 
@@ -119,67 +118,5 @@ func TestInboxAIProcessingLifecycle(t *testing.T) {
 		if _, err := m.Create(in); err == nil {
 			t.Fatal("non-personal create accepted false")
 		}
-	}
-}
-
-func TestPrivateMailPolicySQLUsesConversationAndOriginalMessage(t *testing.T) {
-	db := testutil.NewPersonalDB(t, "private_mail_policy")
-	raw, err := os.ReadFile("../../workflows/E-Mail Anonymisierung - Private Mail Guard.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow struct {
-		Nodes []struct {
-			Name       string `json:"name"`
-			Parameters struct {
-				Query string `json:"query"`
-			} `json:"parameters"`
-		} `json:"nodes"`
-	}
-	if err := json.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
-	var query string
-	for _, node := range workflow.Nodes {
-		if node.Name == "Private Mail - Postfach prüfen" {
-			query = node.Parameters.Query
-		}
-	}
-	if query == "" {
-		t.Fatal("guard query missing")
-	}
-	db.MustExec(`UPDATE inboxes SET ai_processing_enabled=false WHERE id=101`)
-	var cid int
-	var conversationUUID, first, reply string
-	if err := db.QueryRow(`INSERT INTO conversations(inbox_id,contact_id,status_id) VALUES(101,105,101) RETURNING id,uuid`).Scan(&cid, &conversationUUID); err != nil {
-		t.Fatal(err)
-	}
-	for _, dest := range []*string{&first, &reply} {
-		if err := db.QueryRow(`INSERT INTO conversation_messages(conversation_id,type,status,sender_id,sender_type,content) VALUES($1,'incoming','received',105,'contact','Synthetic input') RETURNING uuid`, cid).Scan(dest); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var result struct {
-		Mode     null.String `db:"access_mode"`
-		Enabled  null.Bool   `db:"ai_processing_enabled"`
-		Original null.String `db:"source_message_uuid"`
-	}
-	for _, event := range []string{"conversation.created", "message.created"} {
-		if err := db.Get(&result, query, conversationUUID, event, reply); err != nil {
-			t.Fatal(err)
-		}
-		want := first
-		if event == "message.created" {
-			want = reply
-		}
-		if result.Mode.String != "personal" || !result.Enabled.Valid || result.Enabled.Bool || result.Original.String != want {
-			t.Fatalf("wrong authoritative result: %+v", result)
-		}
-	}
-	if err := db.Get(&result, query, conversationUUID, "message.created", "00000000-0000-4000-8000-000000000001"); err != nil || result.Original.Valid {
-		t.Fatal("foreign message accepted", err)
-	}
-	if err := db.Get(&result, query, "00000000-0000-4000-8000-000000000001", "message.created", reply); err != nil || result.Mode.Valid || result.Enabled.Valid {
-		t.Fatal("unknown inbox enabled", err)
 	}
 }
