@@ -318,6 +318,9 @@ func (m *Manager) Create(inbox imodels.Inbox) (imodels.Inbox, error) {
 	if inbox.AccessMode == "" {
 		inbox.AccessMode = "public"
 	}
+	if err := validateAIProcessing(inbox); err != nil {
+		return imodels.Inbox{}, err
+	}
 	if err := m.ValidateAccess(inbox); err != nil {
 		return imodels.Inbox{}, err
 	}
@@ -360,7 +363,7 @@ func (m *Manager) Create(inbox imodels.Inbox) (imodels.Inbox, error) {
 	if err := m.validateDefaultSignature(tx, inbox); err != nil {
 		return imodels.Inbox{}, err
 	}
-	if err := tx.Stmtx(m.queries.InsertInbox).Get(&createdInbox, inbox.Channel, encryptedConfig, inbox.Name, inbox.From, inbox.Enabled, inbox.CSATEnabled, inbox.PromptTagsOnReply, inbox.Secret, inbox.LinkedEmailInboxID, inbox.FromNameTemplate, inbox.AccessMode, inbox.OwnerUserID, inbox.DefaultSignatureID); err != nil {
+	if err := tx.Stmtx(m.queries.InsertInbox).Get(&createdInbox, inbox.Channel, encryptedConfig, inbox.Name, inbox.From, inbox.Enabled, inbox.CSATEnabled, inbox.PromptTagsOnReply, inbox.Secret, inbox.LinkedEmailInboxID, inbox.FromNameTemplate, inbox.AccessMode, inbox.OwnerUserID, inbox.DefaultSignatureID, inbox.AIProcessingEnabled); err != nil {
 		m.lo.Error("error creating inbox", "error", err)
 		return imodels.Inbox{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
@@ -445,6 +448,9 @@ func (m *Manager) ReloadInbox(ctx context.Context, id int, initFn initFn) error 
 func (m *Manager) Update(id int, inbox imodels.Inbox) (imodels.Inbox, error) {
 	if inbox.AccessMode == "" {
 		inbox.AccessMode = "public"
+	}
+	if err := validateAIProcessing(inbox); err != nil {
+		return imodels.Inbox{}, err
 	}
 	if err := m.ValidateAccess(inbox); err != nil {
 		return imodels.Inbox{}, err
@@ -564,7 +570,7 @@ func (m *Manager) Update(id int, inbox imodels.Inbox) (imodels.Inbox, error) {
 	if err := m.validateDefaultSignature(tx, inbox); err != nil {
 		return imodels.Inbox{}, err
 	}
-	if err := tx.Stmtx(m.queries.Update).Get(&updatedInbox, id, inbox.Channel, encryptedConfig, inbox.Name, inbox.From, inbox.CSATEnabled, inbox.PromptTagsOnReply, inbox.Enabled, inbox.Secret, inbox.LinkedEmailInboxID, inbox.FromNameTemplate, inbox.AccessMode, inbox.OwnerUserID, inbox.DefaultSignatureID); err != nil {
+	if err := tx.Stmtx(m.queries.Update).Get(&updatedInbox, id, inbox.Channel, encryptedConfig, inbox.Name, inbox.From, inbox.CSATEnabled, inbox.PromptTagsOnReply, inbox.Enabled, inbox.Secret, inbox.LinkedEmailInboxID, inbox.FromNameTemplate, inbox.AccessMode, inbox.OwnerUserID, inbox.DefaultSignatureID, inbox.AIProcessingEnabled); err != nil {
 		if accessErr := accessConstraintError(err); accessErr != nil {
 			return imodels.Inbox{}, accessErr
 		}

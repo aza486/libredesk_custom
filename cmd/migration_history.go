@@ -167,6 +167,7 @@ func checkMigrationFootprints(db *sqlx.DB, last string) error {
 		{"v2.26.0", "message_template_attachments", ""},
 		{"v2.27.0", "assignment_notification_jobs", ""},
 		{"v2.28.0", "employee_favorites", ""},
+		{"v2.29.0", "inboxes", "ai_processing_enabled"},
 	} {
 		if migrationIndex(last) >= migrationIndex(f.version) {
 			continue

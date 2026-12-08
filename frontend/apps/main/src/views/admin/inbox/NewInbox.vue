@@ -115,6 +115,7 @@ const goBack = () => {
 const submitForm = (values) => {
   const channelName = selectedChannel.value.toLowerCase()
   const payload = {
+    ai_processing_enabled: values.ai_processing_enabled ?? true,
     default_signature_id: values.default_signature_id ?? null,
     access_mode: values.access_mode,
     owner_user_id: values.owner_user_id,

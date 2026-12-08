@@ -967,6 +967,8 @@
   "widget.conversationClosed": "Diese Konversation wurde geschlossen",
   "widget.ipBlocked": "Zugriff verweigert",
   "widget.prechatForm.startChat": "Chat starten",
+  "admin.inbox.aiProcessing": "Automatische KI-Verarbeitung",
+  "admin.inbox.aiProcessing.description": "Erlaubt die automatische KI-Verarbeitung neu eingehender E-Mails dieses Postfachs.",
   "admin.inbox.accessMode": "Zugriff",
   "admin.inbox.accessMode.public": "Öffentlich",
   "admin.inbox.accessMode.personal": "Persönlich",

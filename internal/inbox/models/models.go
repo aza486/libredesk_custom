@@ -39,6 +39,8 @@ type Inbox struct {
 	Config             json.RawMessage `db:"config" json:"config"`
 	Secret             null.String     `db:"secret" json:"secret"`
 	LinkedEmailInboxID null.Int        `db:"linked_email_inbox_id" json:"linked_email_inbox_id"`
+
+	AIProcessingEnabled null.Bool `db:"ai_processing_enabled" json:"ai_processing_enabled"`
 }
 
 // Config holds the email inbox configuration with multiple SMTP servers and IMAP clients.

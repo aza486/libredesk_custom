@@ -1565,6 +1565,8 @@
   "widget.conversationClosed": "This conversation has been closed",
   "widget.ipBlocked": "Access denied",
   "widget.prechatForm.startChat": "Start chat",
+  "admin.inbox.aiProcessing": "Automatic AI processing",
+  "admin.inbox.aiProcessing.description": "Allows automatic AI processing of new incoming emails in this inbox.",
   "admin.inbox.accessMode": "Access",
   "admin.inbox.accessMode.public": "Public",
   "admin.inbox.accessMode.personal": "Personal",

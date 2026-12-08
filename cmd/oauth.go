@@ -29,15 +29,16 @@ const (
 
 // OAuthCredentialsRequest represents the OAuth credentials from the request body.
 type OAuthCredentialsRequest struct {
-	DefaultSignatureID null.Int `json:"default_signature_id"`
-	AccessMode         string   `json:"access_mode"`
-	OwnerUserID        int      `json:"owner_user_id"`
-	OwnerUserIDs       []int64  `json:"owner_user_ids"`
-	ClientID           string   `json:"client_id"`
-	ClientSecret       string   `json:"client_secret"`
-	TenantID           string   `json:"tenant_id,omitempty"` // Optional for Microsoft
-	FlowType           string   `json:"flow_type,omitempty"` // "new_inbox" or "reconnect"
-	InboxID            int      `json:"inbox_id,omitempty"`  // Required for reconnect flow
+	AIProcessingEnabled null.Bool `json:"ai_processing_enabled"`
+	DefaultSignatureID  null.Int  `json:"default_signature_id"`
+	AccessMode          string    `json:"access_mode"`
+	OwnerUserID         int       `json:"owner_user_id"`
+	OwnerUserIDs        []int64   `json:"owner_user_ids"`
+	ClientID            string    `json:"client_id"`
+	ClientSecret        string    `json:"client_secret"`
+	TenantID            string    `json:"tenant_id,omitempty"` // Optional for Microsoft
+	FlowType            string    `json:"flow_type,omitempty"` // "new_inbox" or "reconnect"
+	InboxID             int       `json:"inbox_id,omitempty"`  // Required for reconnect flow
 }
 
 // handleOAuthAuthorize initiates the OAuth authorization flow for creating a new email inbox.
@@ -69,6 +70,9 @@ func handleOAuthAuthorize(r *fastglue.Request) error {
 	}
 
 	if req.FlowType == FlowTypeNewInbox {
+		if req.AIProcessingEnabled.Valid && !req.AIProcessingEnabled.Bool && req.AccessMode != "personal" {
+			return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "ai_processing_enabled can only be disabled for personal email inboxes", nil, envelope.InputError)
+		}
 		if req.DefaultSignatureID.Valid {
 			signature, err := app.tmpl.Get(req.DefaultSignatureID.Int)
 			if err != nil || req.DefaultSignatureID.Int <= 0 || signature.Type != "email_outgoing" {
@@ -102,16 +106,17 @@ func handleOAuthAuthorize(r *fastglue.Request) error {
 	redisKey := "inbox_oauth:" + state
 	ownerUserIDsJSON, _ := json.Marshal(req.OwnerUserIDs)
 	oauthData := map[string]any{
-		"default_signature_id": req.DefaultSignatureID.Int,
-		"provider":             provider,
-		"redirect_uri":         redirectURI,
-		"client_id":            req.ClientID,
-		"client_secret":        req.ClientSecret,
-		"flow_type":            req.FlowType,
-		"inbox_id":             req.InboxID,
-		"access_mode":          req.AccessMode,
-		"owner_user_id":        req.OwnerUserID,
-		"owner_user_ids":       string(ownerUserIDsJSON),
+		"ai_processing_enabled": strconv.FormatBool(!req.AIProcessingEnabled.Valid || req.AIProcessingEnabled.Bool),
+		"default_signature_id":  req.DefaultSignatureID.Int,
+		"provider":              provider,
+		"redirect_uri":          redirectURI,
+		"client_id":             req.ClientID,
+		"client_secret":         req.ClientSecret,
+		"flow_type":             req.FlowType,
+		"inbox_id":              req.InboxID,
+		"access_mode":           req.AccessMode,
+		"owner_user_id":         req.OwnerUserID,
+		"owner_user_ids":        string(ownerUserIDsJSON),
 	}
 
 	// Add tenant ID for Microsoft if provided
@@ -365,17 +370,18 @@ func handleOAuthCallback(r *fastglue.Request) error {
 	}
 	signatureID, _ := strconv.Atoi(oauthData["default_signature_id"])
 	newInbox := imodels.Inbox{
-		DefaultSignatureID: null.NewInt(signatureID, signatureID > 0),
-		AccessMode:         oauthData["access_mode"],
-		OwnerUserID:        null.NewInt(ownerID, ownerID != 0),
-		OwnerUserIDs:       pq.Int64Array(ownerIDs),
-		Name:               fmt.Sprintf("%s Inbox", userEmail),
-		From:               userEmail,
-		Channel:            inbox.ChannelEmail,
-		Enabled:            true,
-		CSATEnabled:        false,
-		PromptTagsOnReply:  false,
-		Config:             json.RawMessage(configJSON),
+		AIProcessingEnabled: null.BoolFrom(oauthData["ai_processing_enabled"] != "false"),
+		DefaultSignatureID:  null.NewInt(signatureID, signatureID > 0),
+		AccessMode:          oauthData["access_mode"],
+		OwnerUserID:         null.NewInt(ownerID, ownerID != 0),
+		OwnerUserIDs:        pq.Int64Array(ownerIDs),
+		Name:                fmt.Sprintf("%s Inbox", userEmail),
+		From:                userEmail,
+		Channel:             inbox.ChannelEmail,
+		Enabled:             true,
+		CSATEnabled:         false,
+		PromptTagsOnReply:   false,
+		Config:              json.RawMessage(configJSON),
 	}
 
 	createdInbox, err := app.inbox.Create(newInbox)

@@ -36,6 +36,20 @@
         <FormMessage />
       </FormItem>
     </FormField>
+    <FormField
+      v-if="form.values.access_mode === 'personal'"
+      v-slot="{ componentField, handleChange }"
+      name="ai_processing_enabled"
+    >
+      <FormItem>
+        <SwitchField
+          :title="t('admin.inbox.aiProcessing')"
+          :description="t('admin.inbox.aiProcessing.description')"
+          :checked="componentField.modelValue"
+          @update:checked="handleChange"
+        />
+      </FormItem>
+    </FormField>
     <!-- Basic Fields -->
     <FormField v-if="showFormFields" v-slot="{ componentField }" name="name">
       <FormItem>
@@ -967,6 +981,7 @@ const ownerOptions = computed(() =>
 const form = useForm({
   validationSchema: computed(() => toTypedSchema(createFormSchema(t))),
   initialValues: {
+    ai_processing_enabled: true,
     default_signature_id: null,
     access_mode: 'public',
     owner_user_id: null,
@@ -1041,6 +1056,7 @@ const onSubmit = form.handleSubmit(async (values) => {
     : []
   await props.submitForm({
     ...values,
+    ai_processing_enabled: values.access_mode === 'personal' ? values.ai_processing_enabled : true,
     owner_user_ids: ownerUserIDs,
     owner_user_id: ownerUserIDs[0] || null
   })
@@ -1104,6 +1120,7 @@ const submitOAuthCredentials = async () => {
     isSubmittingOAuth.value = true
     const payload = {
       ...oauthCredentials.value,
+      ai_processing_enabled: form.values.access_mode === 'personal' ? form.values.ai_processing_enabled : true,
       default_signature_id: form.values.default_signature_id ?? null,
       flow_type: flowType.value,
       access_mode: form.values.access_mode,
