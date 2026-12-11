@@ -47,6 +47,11 @@ var caseActorID = regexp.MustCompile(`^[1-9][0-9]*$`)
 // ReviewCase authorizes the stored source under the item lock and invokes SQL005.
 // It never embeds or schedules publication, and never accepts an actor from JSON.
 func (m *Manager) ReviewCase(ctx context.Context, id, actor string, d CaseDecision) (int64, error) {
+	if m.Availability != nil {
+		if err := m.Availability.Check(ctx); err != nil {
+			return 0, err
+		}
+	}
 	if _, err := uuid.Parse(id); err != nil {
 		return 0, ErrInput
 	}

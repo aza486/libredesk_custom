@@ -87,7 +87,9 @@ func TestOptionalIntegrationSampleDefaults(t *testing.T) {
 	previous := ko
 	ko = k
 	t.Cleanup(func() { ko = previous })
-	if initLearning(context.Background(), nil) != nil {
+	manager, stopLearning := initLearning(context.Background(), nil)
+	defer stopLearning()
+	if manager != nil {
 		t.Fatal("sample unexpectedly enables Learning")
 	}
 	if cfg := initFormRecipients(); cfg.DB != nil {
@@ -103,7 +105,9 @@ func TestOptionalIntegrationLegacyAnonymizerPinDoesNotEnableLearning(t *testing.
 	previous := ko
 	ko = k
 	t.Cleanup(func() { ko = previous })
-	if initLearning(context.Background(), nil) != nil {
+	manager, stopLearning := initLearning(context.Background(), nil)
+	defer stopLearning()
+	if manager != nil {
 		t.Fatal("legacy anonymizer pin unexpectedly enables Learning")
 	}
 }

@@ -22,6 +22,7 @@ import (
 var Schema string
 
 type Manager struct {
+	Availability  *Availability
 	DB            *sqlx.DB
 	Embed         Embedder
 	ReportFailure func(string, error)
@@ -90,6 +91,11 @@ func decodeItem(raw []byte) (Item, error) {
 	return item, err
 }
 func (m *Manager) List(ctx context.Context, f Filter) (Page, error) {
+	if m.Availability != nil {
+		if err := m.Availability.Check(ctx); err != nil {
+			return Page{}, err
+		}
+	}
 	out := Page{Items: []Item{}, Page: f.Page}
 	if f.Status != "" && !contains([]string{"pending", "approved", "rejected", "disabled", "unpublished", "publishing", "published", "failed", "blocked", "skipped", "prepared", "processing", "new"}, f.Status) {
 		return out, ErrInput
@@ -161,6 +167,11 @@ func (m *Manager) List(ctx context.Context, f Filter) (Page, error) {
 	return out, rows.Err()
 }
 func (m *Manager) Get(ctx context.Context, id string) (Item, error) {
+	if m.Availability != nil {
+		if err := m.Availability.Check(ctx); err != nil {
+			return Item{}, err
+		}
+	}
 	var raw []byte
 	if _, err := uuid.Parse(id); err != nil {
 		return Item{}, ErrInput
@@ -231,6 +242,11 @@ func validateMutation(req Mutation) error {
 	return nil
 }
 func (m *Manager) Mutate(ctx context.Context, id, actor string, req Mutation) (string, error) {
+	if m.Availability != nil {
+		if err := m.Availability.Check(ctx); err != nil {
+			return "", err
+		}
+	}
 	if _, err := uuid.Parse(id); err != nil {
 		return "", ErrInput
 	}
@@ -402,8 +418,15 @@ func (m *Manager) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			if m.Availability != nil && m.Availability.Check(ctx) != nil {
+				continue
+			}
 			if m.Embed != nil {
 				if err := m.PublishOne(ctx); err != nil && m.ReportFailure != nil {
+					var unavailable *AvailabilityError
+					if errors.As(err, &unavailable) {
+						continue
+					}
 					m.ReportFailure("publish", err)
 				}
 			}

@@ -38,6 +38,7 @@ func (e *CasePublishError) Unwrap() error { return e.class }
 // CasePublisher never creates reviews. It uses SQL005 as its only write path.
 // A separate instance/DB pool keeps the fact publisher independent.
 type CasePublisher struct {
+	Availability  *Availability
 	db            *sqlx.DB
 	embed         Embedder
 	enabled       bool
@@ -63,6 +64,11 @@ func (p *CasePublisher) PublishOne(ctx context.Context) error {
 	if !p.enabled {
 		return nil
 	}
+	if p.Availability != nil {
+		if err := p.Availability.Check(ctx); err != nil {
+			return err
+		}
+	}
 	if !p.mu.TryLock() {
 		return nil
 	}
@@ -72,6 +78,12 @@ func (p *CasePublisher) PublishOne(ctx context.Context) error {
 			p.retryAfter[id] = p.now().Add(caseRetryDelay)
 		}
 		return &CasePublishError{ID: id, Code: code, class: class}
+	}
+	databaseFailure := func(id string, err error) error {
+		if p.Availability != nil {
+			p.Availability.ObserveDatabaseError(err)
+		}
+		return fail(id, "case_database_failed", ErrUnavailable)
 	}
 	if p.db == nil || p.embed == nil {
 		return fail("", "case_configuration_invalid", ErrUnavailable)
@@ -93,7 +105,7 @@ func (p *CasePublisher) PublishOne(ctx context.Context) error {
 	defer cancel()
 	tx, err := p.db.BeginTxx(ctx, nil)
 	if err != nil {
-		return fail("", "case_database_failed", ErrUnavailable)
+		return databaseFailure("", err)
 	}
 	defer tx.Rollback()
 	rows, err := tx.QueryContext(ctx, `SELECT r.id::text,r.revision,
@@ -101,7 +113,7 @@ func (p *CasePublisher) PublishOne(ctx context.Context) error {
  FROM public.learning_case_publisher_candidates_v11 r WHERE r.id <> ALL($1::uuid[])
  ORDER BY r.updated_at,r.id LIMIT 16`, pq.Array(excluded))
 	if err != nil {
-		return fail("", "case_database_failed", ErrUnavailable)
+		return databaseFailure("", err)
 	}
 	candidates := []caseCandidate{}
 	for rows.Next() {
@@ -110,19 +122,19 @@ func (p *CasePublisher) PublishOne(ctx context.Context) error {
 		err = rows.Scan(&c.ID, &c.Revision, &c.Item.Content.Topic, &c.Item.Content.Question, &c.Item.Content.Answer, &c.Item.Reason, &c.Item.Content.Retrieval)
 		if err != nil {
 			rows.Close()
-			return fail("", "case_database_failed", ErrUnavailable)
+			return databaseFailure("", err)
 		}
 		candidates = append(candidates, c)
 	}
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return fail("", "case_database_failed", ErrUnavailable)
+		return databaseFailure("", err)
 	}
 	for _, c := range candidates {
 		var locked bool
 		if err = tx.QueryRowContext(ctx, `SELECT pg_try_advisory_xact_lock(hashtextextended('libredesk-case-v11:'||$1::text,0))`, c.ID).Scan(&locked); err != nil {
-			return fail(c.ID, "case_database_failed", ErrUnavailable)
+			return databaseFailure(c.ID, err)
 		}
 		if !locked {
 			continue
@@ -130,7 +142,7 @@ func (p *CasePublisher) PublishOne(ctx context.Context) error {
 		// Another publisher/reviewer may have finished between selection and lock.
 		var current bool
 		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM public.learning_case_publisher_candidates_v11 r WHERE r.id=$1::uuid AND r.revision=$2)`, c.ID, c.Revision).Scan(&current); err != nil {
-			return fail(c.ID, "case_database_failed", ErrUnavailable)
+			return databaseFailure(c.ID, err)
 		}
 		if !current {
 			return fail(c.ID, "case_revision_conflict", ErrConflict)
@@ -152,10 +164,10 @@ func (p *CasePublisher) PublishOne(ctx context.Context) error {
 			if errors.As(err, &dbErr) && (dbErr.Code == "P0001" || dbErr.Code == "40001") {
 				return fail(c.ID, "case_revision_conflict", ErrConflict)
 			}
-			return fail(c.ID, "case_database_failed", ErrUnavailable)
+			return databaseFailure(c.ID, err)
 		}
 		if err = tx.Commit(); err != nil {
-			return fail(c.ID, "case_database_failed", ErrUnavailable)
+			return databaseFailure(c.ID, err)
 		}
 		delete(p.retryAfter, c.ID)
 		return nil

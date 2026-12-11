@@ -16,7 +16,6 @@ var ErrForbidden = errors.New("conversation access required")
 
 var ErrInput = errors.New("invalid review input")
 var ErrConflict = errors.New("review changed or action not allowed")
-var ErrUnavailable = errors.New("learning integration unavailable")
 var Categories = []string{"bestellstatus", "bestellung", "versandstatus", "rechnung", "produktfragen", "firmenfragen", "reklamation", "spam", "human_needed"}
 var Types = []string{"employee_fact", "factual_review", "response_example", "classification_example", "style_rule"}
 

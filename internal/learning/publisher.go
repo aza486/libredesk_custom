@@ -11,6 +11,17 @@ import (
 
 // A lease and revision fence prevent stale embedding results from being committed.
 func (m *Manager) PublishOne(ctx context.Context) (resultErr error) {
+	dependencyFailure := false
+	if m.Availability != nil {
+		if err := m.Availability.Check(ctx); err != nil {
+			return err
+		}
+		defer func() {
+			if !dependencyFailure && !errors.Is(resultErr, ErrInput) && !errors.Is(resultErr, ErrConflict) && !errors.Is(resultErr, ErrForbidden) && !errors.Is(resultErr, sql.ErrNoRows) && !errors.Is(resultErr, ErrUnavailable) {
+				m.Availability.ObserveDatabaseError(resultErr)
+			}
+		}()
+	}
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	if m.Embed == nil {
@@ -68,6 +79,7 @@ func (m *Manager) PublishOne(ctx context.Context) (resultErr error) {
 		if e != nil {
 			return e
 		}
+		dependencyFailure = true
 		return err
 	}
 	final, err := m.DB.BeginTxx(ctx, nil)

@@ -37,6 +37,7 @@ func learningFailureFields(stage string, err error) []any {
 	fields := []any{"stage", stage}
 	var dependency *learning.DependencyError
 	var database *pq.Error
+	var availability *learning.AvailabilityError
 	switch {
 	case learning.DiagnosticCode(err) != "":
 		fields = append(fields, "cause", learning.DiagnosticCode(err))
@@ -54,6 +55,13 @@ func learningFailureFields(stage string, err error) []any {
 		if dependency.Status >= 100 && dependency.Status <= 599 {
 			fields = append(fields, "upstream_status", dependency.Status)
 		}
+	case errors.As(err, &availability):
+		state := learning.InitializationError
+		switch availability.State {
+		case learning.ConfigurationError, learning.AuthenticationError, learning.PermissionError, learning.InitializationError, learning.NotConfigured, learning.TemporarilyUnavailable:
+			state = availability.State
+		}
+		fields = append(fields, "cause", string(state))
 	case errors.Is(err, aiassist.ErrInvalidConfiguration):
 		fields = append(fields, "cause", "configuration_invalid")
 	case errors.As(err, &database):
@@ -82,5 +90,27 @@ func learningFailureFields(stage string, err error) []any {
 func reportLearningFailure(lo *logf.Logger, stage string, err error) {
 	if lo != nil {
 		lo.Error("AI learning operation failed", learningFailureFields(stage, err)...)
+	}
+}
+
+// Called only for initial state and transitions, never for every unavailable API
+// request. Whitelist both fields; underlying driver errors are never retained.
+func reportLearningAvailability(lo *logf.Logger, service string, state learning.AvailabilityState) {
+	if lo == nil {
+		return
+	}
+	if service != "learning" && service != "publisher" {
+		service = "learning"
+	}
+	switch state {
+	case learning.NotConfigured, learning.TemporarilyUnavailable, learning.Available,
+		learning.ConfigurationError, learning.AuthenticationError, learning.PermissionError, learning.InitializationError:
+	default:
+		state = learning.InitializationError
+	}
+	if state != learning.Available && state != learning.NotConfigured {
+		lo.Error("Learning database availability", "service", service, "state", string(state))
+	} else {
+		lo.Info("Learning database availability", "service", service, "state", string(state))
 	}
 }

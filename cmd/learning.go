@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -19,47 +20,88 @@ import (
 	umodels "github.com/abhinavxd/libredesk/internal/user/models"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
+	"github.com/lib/pq"
 	"github.com/zerodha/fastglue"
 	"github.com/zerodha/logf"
 )
 
-func initLearning(ctx context.Context, lo *logf.Logger) *learning.Manager {
+// initLearning validates local configuration synchronously, but never probes an
+// integration database on the core startup path. Pools reconnect on demand.
+func initLearning(ctx context.Context, lo *logf.Logger) (*learning.Manager, func()) {
+	return initLearningWithPools(ctx, lo, openLearningPool)
+}
+
+// Pool construction is injectable for offline startup/lifecycle regression tests.
+func initLearningWithPools(ctx context.Context, lo *logf.Logger, openPool func(string, int) (*sqlx.DB, error)) (*learning.Manager, func()) {
 	dsn := ko.String("ai_learning.database_dsn")
+	enabled := ko.Bool("ai_learning.case_publisher_enabled")
+	endpoint, token := ko.String("ai_learning.embedding_endpoint"), ko.String("ai_learning.embedding_token")
 	if dsn == "" {
-		if ko.Bool("ai_learning.case_publisher_enabled") {
-			logLearningFatal(lo, "case_config", learning.ErrUnavailable)
+		if enabled || endpoint != "" || token != "" {
+			logLearningFatal(lo, "case_config", &learning.AvailabilityError{State: learning.ConfigurationError})
 		}
-		return nil
+		reportLearningAvailability(lo, "learning", learning.NotConfigured)
+		reportLearningAvailability(lo, "publisher", learning.NotConfigured)
+		return nil, func() {}
 	}
-	db, err := sqlx.Open("postgres", dsn)
+	var embed learning.Embedder
+	if endpoint != "" || token != "" {
+		client, err := aiassist.New(endpoint, token)
+		if err != nil {
+			logLearningFatal(lo, "embedding_config", err)
+		}
+		embed = newLearningEmbedder(client)
+	}
+	if err := validateCasePublisherConfig(enabled, ko.String("ai_learning.case_publisher_database_dsn"), embed); err != nil {
+		logLearningFatal(lo, "case_config", &learning.AvailabilityError{State: learning.ConfigurationError})
+	}
+	db, err := openPool(dsn, 4)
 	if err != nil {
 		logLearningFatal(lo, "database_open", err)
 	}
-	db.SetMaxOpenConns(4)
-	db.SetConnMaxLifetime(5 * time.Minute)
-	// No schema initialization and no implicit production migration.
-	timeout, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	if err = db.PingContext(timeout); err != nil {
-		logLearningFatal(lo, "database_connect", err)
+	publisher, publisherDB, err := initLearningCasePublisher(lo, embed, openPool)
+	if err != nil {
+		db.Close()
+		logLearningFatal(lo, "case_config", &learning.AvailabilityError{State: learning.ConfigurationError})
 	}
-	m := &learning.Manager{DB: db, ReportFailure: func(stage string, err error) { reportLearningFailure(lo, stage, err) }}
-	if ko.String("ai_learning.embedding_endpoint") != "" {
-		client, e := aiassist.New(ko.String("ai_learning.embedding_endpoint"), ko.String("ai_learning.embedding_token"))
-		if e != nil {
-			logLearningFatal(lo, "embedding_config", e)
+	availability := learning.NewAvailability(func(ctx context.Context) error {
+		return learning.CheckLearningDatabase(ctx, db)
+	}, func(state learning.AvailabilityState) { reportLearningAvailability(lo, "learning", state) })
+	m := &learning.Manager{DB: db, Embed: embed, Availability: availability,
+		ReportFailure: func(stage string, err error) { reportLearningFailure(lo, stage, err) }}
+	workers := []func(context.Context){m.Run}
+	if publisher != nil {
+		workers = append(workers, publisher.Run)
+	}
+	stop := learning.StartWorkers(ctx, workers, func() {
+		db.Close()
+		if publisherDB != nil {
+			publisherDB.Close()
 		}
-		m.Embed = newLearningEmbedder(client)
-	}
-	// Prepared proposals are validated locally; no display/review/publish spaCy calls.
-
-	initLearningCasePublisher(ctx, lo, m.Embed)
-	go m.Run(ctx)
-	return m
+	})
+	return m, stop
 }
+
+// Parsing the connector is local and eager; sqlx.Open alone may defer invalid
+// DSN detection until dialing. No DSN/error strings are ever passed to logs.
+func openLearningPool(dsn string, maxOpen int) (*sqlx.DB, error) {
+	if strings.TrimSpace(dsn) == "" {
+		return nil, &learning.AvailabilityError{State: learning.ConfigurationError}
+	}
+	connector, err := pq.NewConnector(dsn)
+	if err != nil {
+		return nil, &learning.AvailabilityError{State: learning.ConfigurationError}
+	}
+	db := sqlx.NewDb(sql.OpenDB(connector), "postgres")
+	db.SetMaxOpenConns(maxOpen)
+	db.SetMaxIdleConns(1)
+	db.SetConnMaxLifetime(5 * time.Minute)
+	return db, nil
+}
+
 func logLearningFatal(lo *logf.Logger, stage string, err error) {
 	reportLearningFailure(lo, stage, err)
-	panic("invalid or unavailable ai_learning configuration; credentials withheld")
+	panic("invalid ai_learning configuration; credentials withheld")
 }
 func handleLearning(r *fastglue.Request) error           { return handleLearningRequest(r, false) }
 func handleLearningCaseReview(r *fastglue.Request) error { return handleLearningRequest(r, true) }
@@ -78,11 +120,15 @@ func handleLearningRequest(r *fastglue.Request, caseReview bool) error {
 		return r.SendErrorEnvelope(403, "Keine Berechtigung für KI-Lernverwaltung.", nil, envelope.PermissionError)
 	}
 	if app.learning == nil {
-		reportLearningFailure(app.lo, "review_config", learning.ErrUnavailable)
 		return r.SendErrorEnvelope(503, "KI-Lernverwaltung ist noch nicht konfiguriert.", nil, envelope.GeneralError)
 	}
 	ctx, cancel := context.WithTimeout(app.ctx, 40*time.Second)
 	defer cancel()
+	if app.learning.Availability != nil {
+		if err := app.learning.Availability.Check(ctx); err != nil {
+			return learningResult(r, nil, err)
+		}
+	}
 	// Copy: authorization and context belong to this request, never a global user store.
 	view := *app.learning
 	view.View = learningView(app, user)
@@ -147,8 +193,23 @@ func learningResult(r *fastglue.Request, data any, err error) error {
 	case errors.Is(err, sql.ErrNoRows):
 		return r.SendErrorEnvelope(404, "Lerninhalt nicht gefunden.", nil, envelope.InputError)
 	default:
+		var unavailable *learning.AvailabilityError
+		if errors.As(err, &unavailable) {
+			message := "Lernverwaltung vorübergehend nicht verfügbar. Keine Freigabe bestätigt."
+			if unavailable.State != learning.TemporarilyUnavailable {
+				message = "Lernverwaltung wegen eines Konfigurations- oder Initialisierungsfehlers nicht verfügbar. Keine Freigabe bestätigt."
+			}
+			return r.SendErrorEnvelope(503, message, nil, envelope.GeneralError)
+		}
 		if app, ok := r.Context.(*App); ok {
-			reportLearningFailure(app.lo, "review_request", err)
+			if app.learning != nil && app.learning.Availability != nil {
+				app.learning.Availability.ObserveDatabaseError(err)
+				if state := app.learning.Availability.State(); state != learning.Available {
+					return learningResult(r, nil, &learning.AvailabilityError{State: state})
+				}
+			} else {
+				reportLearningFailure(app.lo, "review_request", err)
+			}
 		}
 		return r.SendErrorEnvelope(503, "Lernverwaltung vorübergehend nicht verfügbar. Keine Freigabe bestätigt.", nil, envelope.GeneralError)
 	}

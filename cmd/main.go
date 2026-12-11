@@ -337,12 +337,14 @@ func main() {
 	if provenanceClient != nil {
 		go conversation.RunAIProvenance(ctx, provenanceClient)
 	}
+	learningManager, stopLearning := initLearning(ctx, lo)
+	defer stopLearning()
 	var app = &App{
 		internalConversation: internalConversationConfig{
 			InboxUUID:    ko.String("conversation.internal_inbox_uuid"),
 			ContactEmail: ko.String("conversation.internal_contact_email"),
 		},
-		learning:         initLearning(ctx, lo),
+		learning:         learningManager,
 		aiFeedback:       feedbackClient,
 		aiStyle:          styleClient,
 		aiTranscription:  transcriptionClient,
@@ -440,6 +442,8 @@ func main() {
 		}
 	}
 	cancelShutdown()
+	colorlog.Red("Shutting down Learning workers and pools...")
+	stopLearning()
 	colorlog.Red("Shutting down AI agent...")
 	aiAgent.Close()
 	colorlog.Red("Shutting down AI...")

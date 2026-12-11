@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"strings"
-	"time"
 
 	"github.com/abhinavxd/libredesk/internal/learning"
 	"github.com/google/uuid"
@@ -18,33 +17,22 @@ func validateCasePublisherConfig(enabled bool, dsn string, embed learning.Embedd
 	return nil
 }
 
-// No connection or goroutine is created unless explicitly enabled. The embedding
-// closure is the existing text-embedding-3-small / 1536 client, not a new transport.
-func initLearningCasePublisher(ctx context.Context, lo *logf.Logger, embed learning.Embedder) {
-	enabled := ko.Bool("ai_learning.case_publisher_enabled")
-	if !enabled {
-		return
+// Build one independent pool/worker; no connection attempt or goroutine here.
+func initLearningCasePublisher(lo *logf.Logger, embed learning.Embedder, openPool func(string, int) (*sqlx.DB, error)) (*learning.CasePublisher, *sqlx.DB, error) {
+	if !ko.Bool("ai_learning.case_publisher_enabled") {
+		reportLearningAvailability(lo, "publisher", learning.NotConfigured)
+		return nil, nil, nil
 	}
-	dsn := ko.String("ai_learning.case_publisher_database_dsn")
-	if err := validateCasePublisherConfig(enabled, dsn, embed); err != nil {
-		logLearningFatal(lo, "case_config", err)
-	}
-	db, err := sqlx.Open("postgres", dsn)
+	db, err := openPool(ko.String("ai_learning.case_publisher_database_dsn"), 2)
 	if err != nil {
-		logLearningFatal(lo, "case_database", err)
-	}
-	db.SetMaxOpenConns(2)
-	db.SetMaxIdleConns(1)
-	db.SetConnMaxLifetime(5 * time.Minute)
-	timeout, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	if err = db.PingContext(timeout); err != nil {
-		db.Close()
-		logLearningFatal(lo, "case_database", err)
+		return nil, nil, err
 	}
 	publisher := learning.NewCasePublisher(db, embed, true)
+	publisher.Availability = learning.NewAvailability(func(ctx context.Context) error {
+		return learning.CheckPublisherDatabase(ctx, db)
+	}, func(state learning.AvailabilityState) { reportLearningAvailability(lo, "publisher", state) })
 	publisher.ReportFailure = func(err *learning.CasePublishError) { reportCasePublisherFailure(lo, err) }
-	go func() { defer db.Close(); publisher.Run(ctx) }()
+	return publisher, db, nil
 }
 
 func reportCasePublisherFailure(lo *logf.Logger, failure *learning.CasePublishError) {

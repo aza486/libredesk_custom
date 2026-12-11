@@ -365,6 +365,9 @@ func TestPostgresCasePublisherRestrictedRole(t *testing.T) {
 	}
 	// Rerunning SQL006 preserves explicit role SELECT and keeps PUBLIC revoked.
 	m.DB.MustExec(CasePublisherV11Schema)
+	if err := CheckPublisherDatabase(context.Background(), restricted); err != nil {
+		t.Fatal("minimum publisher role did not pass readiness checks")
+	}
 	p := NewCasePublisher(restricted, func(context.Context, string) ([]float64, error) { return caseVector(), nil }, true)
 	if err := p.PublishOne(context.Background()); err != nil {
 		t.Fatal("minimum role could not publish", err)
