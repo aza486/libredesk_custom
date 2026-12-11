@@ -1,0 +1,17 @@
+# Internal configuration fragment of the ONE full PixelDesk installation.
+# Retains the legacy pins for all three fully configured internal HTTP webhooks.
+# Provision n8n/pgvector/Anonymizer even when these clients are not yet configured;
+# do NOT select this fragment until their endpoints, exact HTTP grants and tokens
+# are complete. Pin-only configuration must still fail validation at startup.
+# Keep existing effective pins, project identity and network assignments on upgrade.
+# The future installer must validate configuration before selecting fragments.
+# This is not a product variant or an automatically loaded compose.override.yml.
+# Internal composition: -f docker-compose.yml -f docker-compose.integrations.yml
+services:
+  app:
+    environment:
+      LIBREDESK_AI_FEEDBACK__INTERNAL_HTTP_IP: 172.30.240.5
+      LIBREDESK_AI_STYLE__INTERNAL_HTTP_IP: 172.30.240.5
+      LIBREDESK_AI_PROVENANCE__INTERNAL_HTTP_IP: 172.30.240.5
+      # Legacy setting: currently ignored by native Learning review/publication.
+      LIBREDESK_AI_LEARNING__ANONYMIZER_INTERNAL_HTTP_IP: 172.30.240.7

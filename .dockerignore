@@ -1,21 +1,13 @@
-.git
-.gitignore
+# This root context packages an already-built, stuffed binary; it does not compile.
+# Deny everything by default, including local configs/env files, backups/dumps,
+# SQLite databases, private keys/certificates, uploads and uploads-test, logs,
+# coverage, Cypress videos/screenshots, build caches and local dependencies.
+**
 
-config.toml
-config.*.toml
+# Build metadata and the complete explicit COPY list from the root Dockerfile.
+!Dockerfile
+!.dockerignore
+!libredesk
 !config.sample.toml
-
-.env
-.env.*
-*.backup
-*.bak
-*.log
-
-backups/
-uploads/
-
-node_modules/
-frontend/node_modules/
-
-*.sql.gz
-*.tar.gz
+!LICENSE
+!README.md

@@ -6,11 +6,12 @@ RUN apk --no-cache add ca-certificates tzdata
 # Set working directory
 WORKDIR /libredesk
 
-# Copy EVERYTHING into container
-COPY . .
+# Build with `make build` first. The resulting binary contains frontend/widget
+# assets, translations, schema and static templates; Go migrations are compiled in.
+COPY libredesk config.sample.toml LICENSE README.md ./
 
-# Make binary executable
-RUN chmod +x /libredesk/libredesk
+# Keep the existing runtime user until non-root mounts have been tested.
+RUN chmod 0755 /libredesk/libredesk
 
 # Expose app port
 EXPOSE 9000

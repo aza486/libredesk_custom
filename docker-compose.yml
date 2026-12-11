@@ -13,12 +13,11 @@ services:
       # Optional transcription overrides; empty provider preserves the TOML setting.
       TRANSCRIPTION_PROVIDER: ${TRANSCRIPTION_PROVIDER:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      # Internal HTTP clients require IP pinning; these IPs are outside the dynamic pool.
-      LIBREDESK_AI_FEEDBACK__INTERNAL_HTTP_IP: 172.30.240.5
-      LIBREDESK_AI_STYLE__INTERNAL_HTTP_IP: 172.30.240.5
-      LIBREDESK_AI_PROVENANCE__INTERNAL_HTTP_IP: 172.30.240.5
-      LIBREDESK_AI_LEARNING__ANONYMIZER_INTERNAL_HTTP_IP: 172.30.240.7
-      LIBREDESK_FORM_RECIPIENTS__DATABASE_DSN: ${LIBREDESK_FORM_RECIPIENTS__DATABASE_DSN}
+      # One full installation; service provisioning does not enable AI clients.
+      # Keep unconfigured clients pin-free. The internal integrations fragment is
+      # only for fully configured legacy HTTP webhooks; preserve effective pins on upgrade.
+      # No value: pass through only when defined; an unset variable must not erase TOML.
+      LIBREDESK_FORM_RECIPIENTS__DATABASE_DSN:
     networks:
       - libredesk
       - integrations

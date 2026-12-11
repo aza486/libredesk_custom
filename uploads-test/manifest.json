@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "license": "AGPL-3.0",
+  "thumbnail": "imaging.Resize(width=150,height=0,Lanczos); imaging.Encode(PNG)",
+  "files": [
+    {
+      "filename": "5af2ee75-ba8e-450d-bfb9-28361ddf4876",
+      "shape": "square",
+      "mime_type": "image/png",
+      "width": 600,
+      "height": 600,
+      "bytes": 3322,
+      "sha256": "32ef5f0ee8725aeae621e6e60a7d06e6cb31fbb4a75d54814af124a346e306d1"
+    },
+    {
+      "filename": "thumb_5af2ee75-ba8e-450d-bfb9-28361ddf4876",
+      "shape": "square",
+      "source": "5af2ee75-ba8e-450d-bfb9-28361ddf4876",
+      "mime_type": "image/png",
+      "width": 150,
+      "height": 150,
+      "bytes": 3032,
+      "sha256": "1f84cb01b8ce4592da8992f67743db02c03b2d3388f5b482b83ec6434aa00c3d"
+    },
+    {
+      "filename": "845f3c95-60d0-43f1-9ad7-25bb5e097116",
+      "shape": "landscape",
+      "mime_type": "image/png",
+      "width": 720,
+      "height": 360,
+      "bytes": 2275,
+      "sha256": "139fa7eee73e4dc1afe28b7eb443f19afcbdeda2ae7360a046891f1ac470150b"
+    },
+    {
+      "filename": "thumb_845f3c95-60d0-43f1-9ad7-25bb5e097116",
+      "shape": "landscape",
+      "source": "845f3c95-60d0-43f1-9ad7-25bb5e097116",
+      "mime_type": "image/png",
+      "width": 150,
+      "height": 75,
+      "bytes": 1639,
+      "sha256": "f8a9e7d3c9110696f9a5a074d43ce42faeb0282e67fe5184f1c9318b862a9cc3"
+    },
+    {
+      "filename": "8a9d87de-3dc8-48dc-a672-53dc8479d6b8",
+      "shape": "portrait",
+      "mime_type": "image/png",
+      "width": 360,
+      "height": 720,
+      "bytes": 2950,
+      "sha256": "a4a02f3c3a512f31006e5522105cd5a9c93fe23df4fb43a5e30ff7b78acd94dc"
+    },
+    {
+      "filename": "thumb_8a9d87de-3dc8-48dc-a672-53dc8479d6b8",
+      "shape": "portrait",
+      "source": "8a9d87de-3dc8-48dc-a672-53dc8479d6b8",
+      "mime_type": "image/png",
+      "width": 150,
+      "height": 300,
+      "bytes": 3413,
+      "sha256": "548b1810fc8de701eb0e688dbea129d4438b78d6a014bbce4ff51ade2064f8cc"
+    },
+    {
+      "filename": "bd22b582-d0a9-490b-9c43-f8f6724dcc92",
+      "shape": "transparency",
+      "mime_type": "image/png",
+      "width": 600,
+      "height": 400,
+      "bytes": 2607,
+      "sha256": "aafc34adf07c3f5749e87e59b24c748113f13738a39eab20ca0749250b9ebf41"
+    },
+    {
+      "filename": "thumb_bd22b582-d0a9-490b-9c43-f8f6724dcc92",
+      "shape": "transparency",
+      "source": "bd22b582-d0a9-490b-9c43-f8f6724dcc92",
+      "mime_type": "image/png",
+      "width": 150,
+      "height": 100,
+      "bytes": 1956,
+      "sha256": "c74a4a024db2832869999605aff5491a0d4e41ae7aa2fd7d440736a9ab452717"
+    }
+  ]
+}
