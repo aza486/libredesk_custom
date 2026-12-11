@@ -1,113 +1,178 @@
-name: CI
-
-on:
+name: Frontend CI
+'on':
   push:
-    branches: [main]
+    branches:
+    - main
+    - develop
+    - feature/**
+    - fix/**
+    - hotfix/**
   pull_request:
-    branches: [main]
-
+    branches:
+    - main
+  workflow_dispatch:
+    inputs:
+      check_branding_renderer:
+        description: Byte-exact check only after approving the logged renderer versions; failures block the job
+        type: boolean
+        default: false
 permissions:
   contents: read
-
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  NODE_OPTIONS: --max-old-space-size=4096
 jobs:
-  build-and-test:
+  quality:
+    name: Frontend / lint, Vitest, i18n, branding
     runs-on: ubuntu-24.04
-    services:
-      db:
-        image: postgres:17-alpine
-        ports:
-          - 5432:5432
-        env:
-          POSTGRES_USER: libredesk
-          POSTGRES_PASSWORD: libredesk
-          POSTGRES_DB: libredesk
-        options: >-
-          --health-cmd="pg_isready -U libredesk"
-          --health-interval=10s
-          --health-timeout=5s
-          --health-retries=5
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
-      mailhog:
-        image: mailhog/mailhog:v1.0.1
-        ports:
-          - 1025:1025
-          - 8025:8025
-
+    timeout-minutes: 25
+    env:
+      CYPRESS_INSTALL_BINARY: '0'
     steps:
-      - uses: actions/checkout@v7.0.1
-
-      - name: Set up Go
-        uses: actions/setup-go@v7.0.0
-        with:
-          go-version-file: "go.mod"
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: ".node-version"
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v6.1.1
-        with:
-          package_json_file: frontend/package.json
-
-      - name: Install Cypress system dependencies
-        # Cypress prerequisites for Ubuntu 24.04 (t64 GTK/ALSA packages).
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-0t64 libgbm-dev libnotify-dev libnss3 libxss1 libasound2t64 libxtst6 xauth xvfb
-
-      - name: Build binary and frontend
-        run: make build
-
-      - name: Verify Cypress binary and system libraries
-        working-directory: frontend
-        run: pnpm exec cypress verify
-
-      - name: Check dependency files stayed unchanged
-        run: git diff --exit-code -- go.mod go.sum frontend/package.json frontend/pnpm-lock.yaml
-
-      - name: Configure app
-        run: |
-          cp config.sample.toml config.toml
-          sed -i 's/host = "db"/host = "127.0.0.1"/' config.toml
-          sed -i 's/address = "redis:6379"/address = "localhost:6379"/' config.toml
-          # upload.fs.upload_path is not created by the app, so attachment uploads 500 without it
-          mkdir -p uploads
-
-      - name: Check frontend lint
-        working-directory: frontend
-        run: pnpm lint
-
-      - name: Run unit tests for frontend
-        run: cd frontend && pnpm test:run
-
-      - name: Install db schema and run tests
-        env:
-          LIBREDESK_SYSTEM_USER_PASSWORD: "StrongPass!123"
-          # E2E runs over plain HTTP, so the Secure session/csrf cookies must be off
-          # or real login + writes would be rejected.
-          LIBREDESK_APP__SERVER__DISABLE_SECURE_COOKIES: "true"
-          # The livechat widget suite makes far more than 100 widget requests a minute.
-          LIBREDESK_RATE_LIMIT__WIDGET__REQUESTS_PER_MINUTE: "100000"
-          LIBREDESK_RATE_LIMIT__PUBLIC__REQUESTS_PER_MINUTE: "100000"
-          CYPRESS_SYSTEM_PASSWORD: "StrongPass!123"
-          # Loopback provides the secure context needed by the widget JWT code.
-          CYPRESS_BASE_URL: "http://localhost:9000"
-          CYPRESS_MAILHOG_URL: "http://localhost:8025"
-          CYPRESS_SMTP_HOST: "127.0.0.1"
-          CYPRESS_SMTP_PORT: "1025"
-        run: |
-          ./libredesk --install --idempotent-install --yes --config ./config.toml
-          ./libredesk --upgrade --yes --config ./config.toml
-          ./libredesk --config ./config.toml &
-          for i in $(seq 1 60); do
-            if [ "$(curl --connect-timeout 1 --max-time 2 -s -o /dev/null -w '%{http_code}' http://localhost:9000/ || true)" = "200" ]; then
-              echo "app is up"; break
-            fi
-            if [ "$i" = "60" ]; then echo "app did not start"; exit 1; fi
-            sleep 1
-          done
-          cd frontend
-          pnpm run test:e2e:ci
+    - name: Checkout source and reviewed baseline
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+        fetch-depth: 0
+    - name: Install exact project pnpm
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      with:
+        package_json_file: frontend/package.json
+        run_install: false
+    - name: Install exact Node and cache pnpm dependencies
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version-file: .node-version
+        check-latest: false
+        package-manager-cache: false
+        cache: pnpm
+        cache-dependency-path: frontend/pnpm-lock.yaml
+    - name: Verify Node and pnpm contracts
+      run: node .github/scripts/check-frontend-toolchain.mjs
+    - name: Install frozen frontend dependencies
+      working-directory: frontend
+      run: pnpm install --frozen-lockfile
+    - name: Verify dependency files remain unchanged
+      run: git diff --exit-code -- .node-version go.mod go.sum frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml
+    - name: Check changed frontend formatting
+      run: node .github/scripts/check-frontend-format.mjs
+    - name: Lint frontend
+      working-directory: frontend
+      run: pnpm lint
+    - name: Check test inventory and focus/skip policy
+      run: node --input-type=module -e "import {checkSourcePolicy} from './.github/scripts/frontend-contracts.mjs'; checkSourcePolicy();"
+    - name: Check eleven catalogs and translation regressions
+      run: node .github/scripts/check-i18n.mjs
+    - name: Check static branding contracts
+      run: python3 -m unittest discover -s scripts/tests -p test_branding.py
+    - name: Verify renderer prerequisites and record versions
+      run: |
+        python3 - <<'PYCODE'
+        import ctypes
+        import ctypes.util
+        for name in ['rsvg-2', 'cairo', 'gobject-2.0', 'glib-2.0']:
+            location = ctypes.util.find_library(name)
+            if not location:
+                raise SystemExit('Missing renderer system library: ' + name)
+            print('Renderer dependency available: ' + name)
+        cairo = ctypes.CDLL(ctypes.util.find_library('cairo'))
+        cairo.cairo_version_string.restype = ctypes.c_char_p
+        rsvg = ctypes.CDLL(ctypes.util.find_library('rsvg-2'))
+        version = '.'.join(str(ctypes.c_uint.in_dll(rsvg, 'rsvg_' + part + '_version').value) for part in ['major', 'minor', 'micro'])
+        print('librsvg version: ' + version)
+        print('Cairo version: ' + cairo.cairo_version_string().decode())
+        print('Static contracts do not assert byte-identical rasterization across renderer versions.')
+        PYCODE
+    - name: Optional byte-exact branding check on an approved renderer
+      if: ${{ github.event_name == 'workflow_dispatch' && inputs.check_branding_renderer }}
+      run: python3 scripts/generate_branding.py --check
+    - name: Run all Vitest files with bounded workers
+      id: vitest
+      working-directory: frontend
+      run: pnpm test:run --maxWorkers=2 --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/vitest.json"
+    - name: Require complete Vitest execution and report counts
+      if: ${{ always() && steps.vitest.outcome != 'skipped' }}
+      run: node .github/scripts/check-vitest.mjs "$RUNNER_TEMP/vitest.json"
+    - name: Check final dependency and asset changes
+      run: |
+        git diff --exit-code -- .node-version go.mod go.sum frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml
+        git diff --exit-code -- static/public frontend/public i18n
+  runtime:
+    name: Frontend / packed runtime, Cypress components and E2E
+    needs: quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GOTOOLCHAIN: local
+      GOFLAGS: -mod=readonly -p=2
+      GOMAXPROCS: '2'
+      GOBIN: ${{ runner.temp }}/pixeldesk-tools
+      CYPRESS_CACHE_FOLDER: ${{ runner.temp }}/cypress-cache
+      LIBREDESK_SYSTEM_USER_PASSWORD: Synthetic-System-47!Password
+      CYPRESS_SYSTEM_PASSWORD: Synthetic-System-47!Password
+      CYPRESS_BASE_URL: http://localhost:9000
+      CYPRESS_MAILHOG_URL: http://localhost:8025
+      CYPRESS_SMTP_HOST: mailhog
+      CYPRESS_SMTP_PORT: '1025'
+    steps:
+    - name: Checkout source and reviewed baseline
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+        fetch-depth: 0
+    - name: Install exact project pnpm
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      with:
+        package_json_file: frontend/package.json
+        run_install: false
+    - name: Install exact Node and cache pnpm dependencies
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version-file: .node-version
+        check-latest: false
+        package-manager-cache: false
+        cache: pnpm
+        cache-dependency-path: frontend/pnpm-lock.yaml
+    - name: Verify Node and pnpm contracts
+      run: node .github/scripts/check-frontend-toolchain.mjs
+    - name: Install project Go toolchain
+      uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      with:
+        go-version-file: go.mod
+        check-latest: false
+        cache: true
+        cache-dependency-path: go.sum
+    - name: Verify Go and download modules
+      run: |
+        test "$(go env GOVERSION)" = "go$(awk '$1 == "go" { print $2 }' go.mod)"
+        test "$(go env GOOS)/$(go env GOARCH)" = linux/amd64
+        go version
+        go mod download
+        go mod verify
+        mkdir -p "$GOBIN"
+    - name: Install frozen dependencies and Cypress
+      working-directory: frontend
+      run: pnpm install --frozen-lockfile
+    - name: Verify Cypress binary and native system libraries
+      working-directory: frontend
+      run: pnpm exec cypress verify
+    - name: Build main, widget, backend and stuff runtime assets
+      env:
+        LIBREDESK_VERSION: v0.0.0-ci.${{ github.run_number }}
+      run: make build STUFFBIN="$GOBIN/stuffbin"
+    - name: Require actual packed asset contents
+      run: go run .github/scripts/verify-runtime-assets.go ./libredesk
+    - name: Check no build inputs were rewritten
+      run: |
+        git diff --exit-code -- .node-version go.mod go.sum frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml
+        git diff --exit-code -- static/public frontend/public i18n
+    - name: Run all Cypress component specs
+      run: timeout 15m node .github/scripts/run-cypress.mjs component
+    - name: Run fresh/idempotent/upgrade lifecycle and all Cypress E2E in isolated network
+      run: bash .github/scripts/cypress-runtime.sh

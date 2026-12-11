@@ -1,0 +1,454 @@
+{
+  "baselineCommit": "636ac894fc630f83e73b29d0bee3c1593e61c966",
+  "locales": [
+    "da-DK.json",
+    "de-DE.json",
+    "en-US.json",
+    "es-ES.json",
+    "fa-IR.json",
+    "fr-FR.json",
+    "it-IT.json",
+    "ja-JP.json",
+    "mr-IN.json",
+    "pt-BR.json",
+    "zh-CN.json"
+  ],
+  "files": {
+    "vitest": [
+      "frontend/apps/main/src/api/__tests__/assignment.test.js",
+      "frontend/apps/main/src/components/ImageLightbox.test.js",
+      "frontend/apps/main/src/components/combobox/SelectCombobox.favorites.test.js",
+      "frontend/apps/main/src/components/combobox/UserMultiSelect.test.js",
+      "frontend/apps/main/src/components/editor/insertMessageTemplate.test.js",
+      "frontend/apps/main/src/components/editor/mentionItems.test.js",
+      "frontend/apps/main/src/components/editor/mentionsDraft.test.js",
+      "frontend/apps/main/src/components/filter/filterLabels.test.js",
+      "frontend/apps/main/src/components/sidebar/NotificationBell.test.js",
+      "frontend/apps/main/src/components/sidebar/RedistributedSection.test.js",
+      "frontend/apps/main/src/components/sidebar/ServiceEmailManager.test.js",
+      "frontend/apps/main/src/components/sidebar/ServiceMailSection.test.js",
+      "frontend/apps/main/src/components/sidebar/SidebarCountBadge.test.js",
+      "frontend/apps/main/src/components/sidebar/SidebarFolderForm.test.js",
+      "frontend/apps/main/src/components/sidebar/SidebarFolders.test.js",
+      "frontend/apps/main/src/components/sidebar/sidebarFolderOrder.test.js",
+      "frontend/apps/main/src/components/voice/VoiceInput.test.js",
+      "frontend/apps/main/src/components/voice/voice-text.test.js",
+      "frontend/apps/main/src/composables/useAllInboxRouteGuard.test.js",
+      "frontend/apps/main/src/composables/useConversationListPosition.test.js",
+      "frontend/apps/main/src/composables/useDraftManager.ai-feedback.test.js",
+      "frontend/apps/main/src/composables/useDraftManager.recipients.test.js",
+      "frontend/apps/main/src/composables/useDraftManager.reply-source.test.js",
+      "frontend/apps/main/src/composables/useFormRecipient.test.js",
+      "frontend/apps/main/src/composables/useInlineImageUpload.test.js",
+      "frontend/apps/main/src/composables/useReplySignature.test.js",
+      "frontend/apps/main/src/composables/useVoiceInput.test.js",
+      "frontend/apps/main/src/features/admin/agents/schema.test.js",
+      "frontend/apps/main/src/features/admin/automation/formSchema.test.js",
+      "frontend/apps/main/src/features/admin/business-hours/formSchema.test.js",
+      "frontend/apps/main/src/features/admin/context-links/formSchema.test.js",
+      "frontend/apps/main/src/features/admin/custom-attributes/formSchema.test.js",
+      "frontend/apps/main/src/features/admin/general/formSchema.test.js",
+      "frontend/apps/main/src/features/admin/help-center/articleFormSchema.test.js",
+      "frontend/apps/main/src/features/admin/help-center/collectionFormSchema.test.js",
+      "frontend/apps/main/src/features/admin/help-center/helpCenterFormSchema.test.js",
+      "frontend/apps/main/src/features/admin/inbox/EmailInboxForm.aiProcessing.test.js",
+      "frontend/apps/main/src/features/admin/inbox/EmailInboxForm.signature.test.js",
+      "frontend/apps/main/src/features/admin/inbox/formSchema.test.js",
+      "frontend/apps/main/src/features/admin/inbox/livechatFormSchema.test.js",
+      "frontend/apps/main/src/features/admin/learning/learning-display.test.js",
+      "frontend/apps/main/src/features/admin/learning/useLearningReview.test.js",
+      "frontend/apps/main/src/features/admin/macros/formSchema.test.js",
+      "frontend/apps/main/src/features/admin/notification/formSchema.test.js",
+      "frontend/apps/main/src/features/admin/oidc/formSchema.test.js",
+      "frontend/apps/main/src/features/admin/roles/formSchema.test.js",
+      "frontend/apps/main/src/features/admin/sla/formSchema.test.js",
+      "frontend/apps/main/src/features/admin/status/formSchema.test.js",
+      "frontend/apps/main/src/features/admin/tags/formSchema.test.js",
+      "frontend/apps/main/src/features/admin/teams/teamFormSchema.test.js",
+      "frontend/apps/main/src/features/admin/templates/formSchema.test.js",
+      "frontend/apps/main/src/features/admin/webhooks/formSchema.test.js",
+      "frontend/apps/main/src/features/contact/formSchema.test.js",
+      "frontend/apps/main/src/features/conversation/AIGenerateDialog.test.js",
+      "frontend/apps/main/src/features/conversation/AIStyleDialog.test.js",
+      "frontend/apps/main/src/features/conversation/ExpandedReplyLayout.status-i18n.test.js",
+      "frontend/apps/main/src/features/conversation/ExpandedReplyLayout.test.js",
+      "frontend/apps/main/src/features/conversation/PriorityMarker.test.js",
+      "frontend/apps/main/src/features/conversation/ReplyBox.ai-feedback.test.js",
+      "frontend/apps/main/src/features/conversation/list/ConversationListItem.test.js",
+      "frontend/apps/main/src/features/conversation/list/ConversationTagOverflow.test.js",
+      "frontend/apps/main/src/features/conversation/list/tag-overflow.test.js",
+      "frontend/apps/main/src/features/conversation/list/warning-tags.test.js",
+      "frontend/apps/main/src/features/conversation/message/ActivityMessageBubble.test.js",
+      "frontend/apps/main/src/features/conversation/message/MessageBubble.manual-review.test.js",
+      "frontend/apps/main/src/features/conversation/sidebar/CustomerReturnAction.test.js",
+      "frontend/apps/main/src/features/message-templates/MessageTemplatesManager.test.js",
+      "frontend/apps/main/src/features/message-templates/TemplateAttachments.test.js",
+      "frontend/apps/main/src/features/message-templates/useMessageTemplates.test.js",
+      "frontend/apps/main/src/features/reports/OverviewBarChart.test.js",
+      "frontend/apps/main/src/i18n.test.js",
+      "frontend/apps/main/src/stores/conversation.access.test.js",
+      "frontend/apps/main/src/stores/conversation.folders.test.js",
+      "frontend/apps/main/src/stores/conversation.i18n.test.js",
+      "frontend/apps/main/src/stores/employeeFavorites.test.js",
+      "frontend/apps/main/src/stores/notification.access.test.js",
+      "frontend/apps/main/src/utils/ai-feedback.test.js",
+      "frontend/apps/main/src/utils/ai-note.test.js",
+      "frontend/apps/main/src/utils/ai-style.test.js",
+      "frontend/apps/main/src/utils/conversation-activity.test.js",
+      "frontend/apps/main/src/utils/conversation-priority.test.js",
+      "frontend/apps/main/src/utils/email-recipients.test.js",
+      "frontend/apps/main/src/utils/is-valid-template.test.js",
+      "frontend/apps/main/src/utils/quotedContent.test.js",
+      "frontend/apps/main/src/utils/render-template.test.js",
+      "frontend/apps/main/src/views/account/profile/ProfileEditView.work-phone.test.js",
+      "frontend/apps/main/src/views/admin/ai/AILearning.test.js",
+      "frontend/apps/main/src/views/inbox/InboxView.folders.test.js",
+      "frontend/apps/widget/src/components/preChatFormSchema.test.js",
+      "frontend/apps/widget/src/websocket.test.js",
+      "frontend/shared-ui/components/ui/combobox/ComboBox.test.js",
+      "frontend/shared-ui/utils/datetime.test.js",
+      "frontend/shared-ui/utils/file.test.js"
+    ],
+    "component": [
+      "frontend/apps/main/src/components/__tests__/AllEmployees.cy.js",
+      "frontend/apps/main/src/components/__tests__/AssignmentNotifications.cy.js",
+      "frontend/apps/main/src/components/__tests__/ImageLightbox.cy.js",
+      "frontend/apps/main/src/features/message-templates/__tests__/MessageTemplates.cy.js"
+    ],
+    "e2e": [
+      "frontend/cypress/e2e/adminFlows.cy.js",
+      "frontend/cypress/e2e/api/agents.cy.js",
+      "frontend/cypress/e2e/api/ai.cy.js",
+      "frontend/cypress/e2e/api/automations.cy.js",
+      "frontend/cypress/e2e/api/businessHours.cy.js",
+      "frontend/cypress/e2e/api/contacts.cy.js",
+      "frontend/cypress/e2e/api/contextLinks.cy.js",
+      "frontend/cypress/e2e/api/conversations.cy.js",
+      "frontend/cypress/e2e/api/customAttributes.cy.js",
+      "frontend/cypress/e2e/api/helpCenter.cy.js",
+      "frontend/cypress/e2e/api/inboxes.cy.js",
+      "frontend/cypress/e2e/api/macros.cy.js",
+      "frontend/cypress/e2e/api/roles.cy.js",
+      "frontend/cypress/e2e/api/settings.cy.js",
+      "frontend/cypress/e2e/api/sla.cy.js",
+      "frontend/cypress/e2e/api/statuses.cy.js",
+      "frontend/cypress/e2e/api/tags.cy.js",
+      "frontend/cypress/e2e/api/teams.cy.js",
+      "frontend/cypress/e2e/api/templates.cy.js",
+      "frontend/cypress/e2e/api/views.cy.js",
+      "frontend/cypress/e2e/api/webhooks.cy.js",
+      "frontend/cypress/e2e/integration/livechat/config.cy.js",
+      "frontend/cypress/e2e/integration/livechat/embed.cy.js",
+      "frontend/cypress/e2e/integration/livechat/messaging.cy.js",
+      "frontend/cypress/e2e/integration/livechat/resilience.cy.js",
+      "frontend/cypress/e2e/integration/livechat/session.cy.js",
+      "frontend/cypress/e2e/integration/livechat/settings.cy.js",
+      "frontend/cypress/e2e/testLogin.cy.js",
+      "frontend/cypress/e2e/ui/adminSweep.cy.js",
+      "frontend/cypress/e2e/ui/agentForm.cy.js",
+      "frontend/cypress/e2e/ui/aiGenerationVoice.cy.js",
+      "frontend/cypress/e2e/ui/aiSnippetForm.cy.js",
+      "frontend/cypress/e2e/ui/aiToolForm.cy.js",
+      "frontend/cypress/e2e/ui/automationForm.cy.js",
+      "frontend/cypress/e2e/ui/businessHoursForm.cy.js",
+      "frontend/cypress/e2e/ui/contextLinkForm.cy.js",
+      "frontend/cypress/e2e/ui/conversationLifecycle.cy.js",
+      "frontend/cypress/e2e/ui/createConversationForm.cy.js",
+      "frontend/cypress/e2e/ui/customAttributeForm.cy.js",
+      "frontend/cypress/e2e/ui/emailInboxForm.cy.js",
+      "frontend/cypress/e2e/ui/generalSettingsForm.cy.js",
+      "frontend/cypress/e2e/ui/helpCenterForm.cy.js",
+      "frontend/cypress/e2e/ui/incomingConversation.cy.js",
+      "frontend/cypress/e2e/ui/livechatInboxForm.cy.js",
+      "frontend/cypress/e2e/ui/macroForm.cy.js",
+      "frontend/cypress/e2e/ui/notificationSettingsForm.cy.js",
+      "frontend/cypress/e2e/ui/notificationSharedInbox.cy.js",
+      "frontend/cypress/e2e/ui/pixeldeskBranding.cy.js",
+      "frontend/cypress/e2e/ui/postUpgrade.cy.js",
+      "frontend/cypress/e2e/ui/roleForm.cy.js",
+      "frontend/cypress/e2e/ui/slaForm.cy.js",
+      "frontend/cypress/e2e/ui/statusForm.cy.js",
+      "frontend/cypress/e2e/ui/tagForm.cy.js",
+      "frontend/cypress/e2e/ui/teamForm.cy.js",
+      "frontend/cypress/e2e/ui/templateForm.cy.js",
+      "frontend/cypress/e2e/ui/webhookForm.cy.js"
+    ]
+  },
+  "cypressPending": [
+    {
+      "file": "frontend/cypress/e2e/api/automations.cy.js",
+      "title": "rejects a create with no name",
+      "reason": "HandleCreateAutomationRule runs no validation, a nameless rule is stored happily."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/automations.cy.js",
+      "title": "rejects a create with no type",
+      "reason": "Existing skipped automation type-validation contract; no dedicated source comment or runtime reproduction. Separate application review required."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/automations.cy.js",
+      "title": "rejects a create with an unknown type",
+      "reason": "Existing skipped automation type-validation contract; no dedicated source comment or runtime reproduction. Separate application review required."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/automations.cy.js",
+      "title": "honours enabled on create",
+      "reason": "Insert-rule never passes enabled, so a rule asked to start disabled starts enabled."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/automations.cy.js",
+      "title": "fails when updating a rule that does not exist",
+      "reason": "Update-rule is an upsert on the URL id, so a PUT to a missing id silently creates it."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/automations.cy.js",
+      "title": "fails when deleting a rule that does not exist",
+      "reason": "Deleting a missing rule returns 200, skipped until the API settles on 404 vs 200."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/businessHours.cy.js",
+      "title": "rejects a name over the length limit",
+      "reason": "Name over 140 chars hits the DB check constraint and 500s."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/businessHours.cy.js",
+      "title": "rejects malformed opening hours",
+      "reason": "Nothing validates the hours payload, so garbage clock values are stored as is."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/businessHours.cy.js",
+      "title": "404s on an update of business hours that do not exist",
+      "reason": "Update of a missing row 500s instead of reporting it as not found."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/contacts.cy.js",
+      "title": "rejects a note on a contact that does not exist",
+      "reason": "A note on a missing contact hits the foreign key and comes back as a 500 GeneralException."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/contextLinks.cy.js",
+      "title": "404s when updating a context link that does not exist",
+      "reason": "Updating a missing row returns 500 GeneralException, not a 404."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/contextLinks.cy.js",
+      "title": "404s when deleting a context link that does not exist",
+      "reason": "Deleting a missing context link returns 200, skipped until the API settles on 404 vs 200."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/conversations.cy.js",
+      "title": "rejects a status change to an unknown status",
+      "reason": "Unknown status names hit the DB lookup and come back as a 500 GeneralException."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/conversations.cy.js",
+      "title": "rejects a priority change to an unknown priority",
+      "reason": "An unknown priority name is accepted with a 200 and silently changes nothing."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/conversations.cy.js",
+      "title": "rejects an agent assignee that does not exist",
+      "reason": "Assigning an agent id that does not exist comes back as a 500 GeneralException."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/conversations.cy.js",
+      "title": "rejects a malformed conversation uuid",
+      "reason": "A uuid that is not a uuid reaches the query and comes back as a 500 GeneralException."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/customAttributes.cy.js",
+      "title": "defaults values to an empty array when omitted",
+      "reason": "An omitted values array reaches Postgres as NULL and 500s on the NOT NULL column."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/customAttributes.cy.js",
+      "title": "rejects an unknown data type",
+      "reason": "Data_type is a free-text column with no validation, so garbage is stored."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/customAttributes.cy.js",
+      "title": "rejects an unknown applies_to",
+      "reason": "Applies_to is a free-text column with no validation, so garbage is stored."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/customAttributes.cy.js",
+      "title": "404s when deleting an attribute that does not exist",
+      "reason": "Deleting a missing attribute returns 200, skipped until the API settles on 404 vs 200."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/inboxes.cy.js",
+      "title": "rejects a create with an unknown channel",
+      "reason": "Unknown channel values reach the DB enum and blow up instead of being rejected."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/macros.cy.js",
+      "title": "rejects an unknown visibility",
+      "reason": "An unknown visibility reaches the macro_visibility enum insert and 500s."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/macros.cy.js",
+      "title": "rejects an unknown visible_when",
+      "reason": "An unknown visible_when reaches the macro_visible_when enum insert and 500s."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/macros.cy.js",
+      "title": "rejects a user_id that does not exist",
+      "reason": "A user_id with no matching user trips the foreign key and 500s."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/macros.cy.js",
+      "title": "rejects a name over the length limit",
+      "reason": "Name over 140 chars hits the DB check constraint and 500s."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/macros.cy.js",
+      "title": "404s on an update of a macro that does not exist",
+      "reason": "Update of a missing row 500s instead of reporting it as not found."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/roles.cy.js",
+      "title": "rejects a create with an empty name",
+      "reason": "An empty name is accepted and a nameless role is created."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/roles.cy.js",
+      "title": "rejects a create mixing known and unknown permissions",
+      "reason": "Unknown permissions are silently dropped when at least one is valid."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/roles.cy.js",
+      "title": "rejects an update that collides with another role name",
+      "reason": "Renaming onto an existing role name returns 500 GeneralException."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/settings.cy.js",
+      "title": "rejects a create with no name",
+      "reason": "Backend accepts a blank name and creates a nameless provider."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/sla.cy.js",
+      "title": "rejects a create that omits resolution time",
+      "reason": "first_response_time and resolution_time are both NOT NULL in sla_policies, so this 500s."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/sla.cy.js",
+      "title": "rejects a name over the length limit",
+      "reason": "Name over 140 chars hits the DB check constraint and 500s."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/sla.cy.js",
+      "title": "404s on an update of an sla that does not exist",
+      "reason": "Update of a missing row 500s instead of reporting it as not found."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/statuses.cy.js",
+      "title": "rejects a duplicate name",
+      "reason": "A duplicate status name returns 500 GeneralException."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/statuses.cy.js",
+      "title": "404s on an update to a status that does not exist",
+      "reason": "Updating a status that does not exist returns 500 GeneralException."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/statuses.cy.js",
+      "title": "404s on a delete of a status that does not exist",
+      "reason": "Deleting a status that does not exist returns 500 GeneralException."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/tags.cy.js",
+      "title": "rejects an update that collides with another tag name",
+      "reason": "Renaming onto an existing tag name returns 500 GeneralException."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/tags.cy.js",
+      "title": "404s on an update to a tag that does not exist",
+      "reason": "Updating a tag that does not exist returns 500 GeneralException."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/tags.cy.js",
+      "title": "404s on a delete of a tag that does not exist",
+      "reason": "Deleting a missing tag returns 200, skipped until the API settles on 404 vs 200."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/teams.cy.js",
+      "title": "rejects a create with an empty name",
+      "reason": "An empty name is accepted and a nameless team is created."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/teams.cy.js",
+      "title": "rejects a create with no timezone",
+      "reason": "A missing timezone is accepted and stored as an empty string."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/teams.cy.js",
+      "title": "rejects a create with an unknown timezone",
+      "reason": "Any string is accepted as a timezone, no IANA zone check."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/teams.cy.js",
+      "title": "rejects a create with an unknown conversation assignment type",
+      "reason": "An assignment type outside the enum returns 500 GeneralException."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/teams.cy.js",
+      "title": "rejects a create with an over long name",
+      "reason": "A name over the column length returns 500 GeneralException."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/teams.cy.js",
+      "title": "rejects a duplicate name",
+      "reason": "A duplicate name returns 500 GeneralException."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/teams.cy.js",
+      "title": "404s on an update to a team that does not exist",
+      "reason": "Updating a team that does not exist returns 500 GeneralException."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/teams.cy.js",
+      "title": "404s on a delete of a team that does not exist",
+      "reason": "Deleting a missing team returns 200, skipped until the API settles on 404 vs 200."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/templates.cy.js",
+      "title": "rejects a create with an unknown type",
+      "reason": "An unknown type reaches the template_type enum insert and 500s."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/templates.cy.js",
+      "title": "rejects a list with an unknown type",
+      "reason": "An unknown type on the list route also reaches the enum cast and 500s."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/templates.cy.js",
+      "title": "rejects a name over the length limit",
+      "reason": "Name over 140 chars hits the DB check constraint and 500s."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/templates.cy.js",
+      "title": "404s on an update of a template that does not exist",
+      "reason": "Update of a missing row 500s instead of reporting it as not found."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/templates.cy.js",
+      "title": "rejects a second default template",
+      "reason": "A second default collides with the partial unique index and 500s."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/webhooks.cy.js",
+      "title": "rejects a create with an unknown event",
+      "reason": "An event outside the webhook_event enum surfaces as a 500 GeneralException, not a 400."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/webhooks.cy.js",
+      "title": "404s when updating a webhook that does not exist",
+      "reason": "Updating a missing row returns 500 GeneralException, not a 404."
+    },
+    {
+      "file": "frontend/cypress/e2e/api/webhooks.cy.js",
+      "title": "404s when deleting a webhook that does not exist",
+      "reason": "Deleting a missing webhook returns 200, skipped until the API settles on 404 vs 200."
+    }
+  ]
+}
