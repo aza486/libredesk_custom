@@ -71,22 +71,19 @@ test('add/remove, rapid repeated clicks and server reload', async () => {
   await reloaded.toggleFavorite('102')
   expect(reloaded.favoriteAgents).toEqual([])
 })
-test(
-  'other browser/device updates refresh on focus and polling without full-list overwrite',
-  async () => {
-    const store = useEmployeeFavoritesStore()
-    await flush()
-    database.add('103')
-    window.dispatchEvent(new Event('focus'))
-    await flush()
-    expect(store.favoriteAgents).toEqual(['103'])
-    await store.toggleFavorite('102')
-    expect([...database]).toEqual(['103', '102'])
-    database.delete('103')
-    await vi.advanceTimersByTimeAsync(15000)
-    expect(store.favoriteAgents).toEqual(['102'])
-  }
-)
+test('other browser/device updates refresh on focus and polling without full-list overwrite', async () => {
+  const store = useEmployeeFavoritesStore()
+  await flush()
+  database.add('103')
+  window.dispatchEvent(new Event('focus'))
+  await flush()
+  expect(store.favoriteAgents).toEqual(['103'])
+  await store.toggleFavorite('102')
+  expect([...database]).toEqual(['103', '102'])
+  database.delete('103')
+  await vi.advanceTimersByTimeAsync(15000)
+  expect(store.favoriteAgents).toEqual(['102'])
+})
 test('ownerless legacy data never migrates, even after removing a server favorite', async () => {
   legacyStorage().setItem('favoriteAgents', '["102"]')
   const store = useEmployeeFavoritesStore()
