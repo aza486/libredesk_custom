@@ -1,50 +1,242 @@
-name: Go
-
-on: [push]
-
+name: Go CI
+'on':
+  push:
+    branches:
+    - main
+    - develop
+    - feature/**
+    - fix/**
+    - hotfix/**
+  pull_request:
+    branches:
+    - main
+  workflow_dispatch: null
 permissions:
   contents: read
-
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  GOTOOLCHAIN: local
+  GOFLAGS: -mod=readonly
+  GOMAXPROCS: '2'
+  PYTHONDONTWRITEBYTECODE: '1'
 jobs:
-  test:
-    runs-on: ubuntu-latest
+  checks:
+    name: Go / Format, modules, build, vet
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+    - name: Checkout sources
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+        fetch-depth: 0
+    - name: Install project Go toolchain
+      uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      with:
+        go-version-file: go.mod
+        check-latest: false
+        cache: true
+        cache-dependency-path: |
+          go.mod
+          go.sum
+    - name: Verify exact toolchain and platform
+      run: |
+        test "$(go env GOVERSION)" = "go$(awk '$1 == "go" { print $2 }' go.mod)"
+        go version
+        test "$(go env GOOS)/$(go env GOARCH)" = linux/amd64
+    - name: Download and verify modules
+      run: |
+        go mod download
+        go mod verify
+        go mod tidy -diff
+        git diff --exit-code -- go.mod go.sum
+    - name: Check formatting of changed Go sources
+      env:
+        FORMAT_EVENT: ${{ github.event_name }}
+        FORMAT_REF: ${{ github.ref }}
+        FORMAT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+      run: |
+        python3 - <<'PYCODE'
+        import os
+        import pathlib
+        import re
+        import subprocess
 
+        def git(*args):
+            return subprocess.check_output(["git", *args]).decode().strip()
+
+        event, ref = os.environ["FORMAT_EVENT"], os.environ["FORMAT_REF"]
+        if event == "pull_request" or (event == "push" and ref == "refs/heads/main"):
+            base = os.environ["FORMAT_BASE_SHA"]
+            if not re.fullmatch(r"[0-9a-f]{40}", base):
+                raise SystemExit("Missing or invalid formatting base SHA")
+        else:
+            base = git("merge-base", "HEAD", "refs/remotes/origin/main")
+            if base == git("rev-parse", "HEAD"):
+                # Manual main run (or branch exactly at main): inspect the last commit.
+                base = git("rev-parse", "HEAD^")
+        if base == "0" * 40:
+            args = ["ls-files", "-z", "--", "*.go"]
+        else:
+            args = ["diff", "--name-only", "-z", "--diff-filter=ACMR", base, "HEAD", "--", "*.go"]
+        paths = subprocess.check_output(["git", *args]).decode().split("\0")
+        paths = ["./" + path for path in paths if path and pathlib.Path(path).is_file()]
+        failures = []
+        for start in range(0, len(paths), 100):
+            result = subprocess.run(["gofmt", "-l", *paths[start:start + 100]], check=True, text=True, capture_output=True)
+            failures.extend(result.stdout.splitlines())
+        print(f"Checked {len(paths)} changed Go sources")
+        if failures:
+            print("Go formatting required:\n" + "\n".join(failures))
+            raise SystemExit(1)
+        PYCODE
+    - name: Compile Go packages (no asset packaging)
+      run: go build -p 2 ./...
+    - name: Run go vet
+      run: go vet -p 2 ./...
+  tests:
+    name: Go / Unit, PostgreSQL, provider security
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
     services:
       db:
-        # Learning integration tests create vector columns; keep PostgreSQL on 17.
         image: pgvector/pgvector:0.8.7-pg17-bookworm
         ports:
-          - 5432:5432
+        - 5432:5432
         env:
           POSTGRES_USER: libredesk
-          POSTGRES_PASSWORD: libredesk
+          POSTGRES_PASSWORD: synthetic-ci-only
           POSTGRES_DB: libredesk
-        options: >-
-          --health-cmd="pg_isready -U libredesk"
-          --health-interval=10s
-          --health-timeout=5s
-          --health-retries=5
-
+        options: --health-cmd="pg_isready -U libredesk -d libredesk" --health-interval=5s --health-timeout=3s --health-retries=12
     env:
-      LIBREDESK_TEST_DB_DSN: "postgres://libredesk:libredesk@127.0.0.1:5432/libredesk?sslmode=disable&connect_timeout=3"
-
+      LIBREDESK_TEST_DB_DSN: postgres://libredesk:synthetic-ci-only@127.0.0.1:5432/libredesk?sslmode=disable&connect_timeout=3
+      LIBREDESK_TEST_DB_CLEANUP: '1'
+      LIBREDESK_LEARNING_TEST_DSN: ''
+      LIBREDESK_SERVICE_WORKFLOW_EXPORT: ''
+      PGCONNECT_TIMEOUT: '3'
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v7.0.1
-
-      - name: Set up Go
-        uses: actions/setup-go@v7.0.0
-        with:
-          go-version-file: "go.mod"
-
-      - name: Install dependencies
-        run: go mod download && go mod verify
-
-      - name: Check module consistency
-        run: go mod tidy -diff
-
-      - name: Run vet
-        run: go vet ./...
-
-      - name: Run tests
-        run: go test -count=1 ./...
+    - name: Checkout sources
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - name: Install project Go toolchain
+      uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      with:
+        go-version-file: go.mod
+        check-latest: false
+        cache: true
+        cache-dependency-path: |
+          go.mod
+          go.sum
+    - name: Verify Go and database readiness
+      run: |
+        test "$(go env GOVERSION)" = "go$(awk '$1 == "go" { print $2 }' go.mod)"
+        go version
+        bash .github/scripts/check-test-postgres.sh general
+        go mod download
+        go mod verify
+    - name: Run all general tests, including provider regressions
+      id: tests
+      run: |
+        go list ./... > "$RUNNER_TEMP/go-packages.txt"
+        packages=()
+        while IFS= read -r package; do
+          # The complete learning package runs on its own guarded PostgreSQL runner.
+          if [[ "$package" != github.com/abhinavxd/libredesk/internal/learning ]]; then
+            packages+=("$package")
+          fi
+        done < "$RUNNER_TEMP/go-packages.txt"
+        test "${#packages[@]}" -gt 0
+        go test -json -count=1 -p 1 -timeout 15m "${packages[@]}" | tee "$RUNNER_TEMP/go-general.jsonl"
+    - name: Require executed regressions and report skips
+      if: ${{ always() && steps.tests.outcome != 'skipped' }}
+      run: python3 .github/scripts/summarize-go-tests.py general "$RUNNER_TEMP/go-general.jsonl"
+  learning:
+    name: Go / Learning and publisher PostgreSQL
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      db:
+        image: pgvector/pgvector:0.8.7-pg17-bookworm
+        ports:
+        - 55437:5432
+        env:
+          POSTGRES_USER: libredesk
+          POSTGRES_PASSWORD: synthetic-ci-only
+          POSTGRES_DB: learning_test
+        options: --health-cmd="pg_isready -U libredesk -d learning_test" --health-interval=5s --health-timeout=3s --health-retries=12
+    env:
+      LIBREDESK_LEARNING_TEST_DSN: postgres://libredesk:synthetic-ci-only@127.0.0.1:55437/learning_test?sslmode=disable&connect_timeout=3
+      PGCONNECT_TIMEOUT: '3'
+    steps:
+    - name: Checkout sources
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - name: Install project Go toolchain
+      uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      with:
+        go-version-file: go.mod
+        check-latest: false
+        cache: true
+        cache-dependency-path: |
+          go.mod
+          go.sum
+    - name: Verify Go and guarded learning database
+      run: |
+        test "$(go env GOVERSION)" = "go$(awk '$1 == "go" { print $2 }' go.mod)"
+        go version
+        bash .github/scripts/check-test-postgres.sh learning
+        go mod download
+        go mod verify
+    - name: Run complete learning and publisher suite serially
+      id: tests
+      run: go test -json -count=1 -p 1 -parallel 1 -timeout 15m ./internal/learning | tee "$RUNNER_TEMP/go-learning.jsonl"
+    - name: Require executed regressions and report skips
+      if: ${{ always() && steps.tests.outcome != 'skipped' }}
+      run: python3 .github/scripts/summarize-go-tests.py learning "$RUNNER_TEMP/go-learning.jsonl"
+  race:
+    name: Go / Learning availability and lifecycle race
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CGO_ENABLED: '1'
+      LIBREDESK_LEARNING_TEST_DSN: ''
+    steps:
+    - name: Checkout sources
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - name: Install project Go toolchain
+      uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      with:
+        go-version-file: go.mod
+        check-latest: false
+        cache: true
+        cache-dependency-path: |
+          go.mod
+          go.sum
+    - name: Verify toolchain and race compiler
+      run: |
+        test "$(go env GOVERSION)" = "go$(awk '$1 == "go" { print $2 }' go.mod)"
+        go version
+        test "$(go env CGO_ENABLED)" = 1
+        command -v gcc
+        gcc -dumpversion
+        go mod download
+        go mod verify
+    - name: Race-check availability and worker lifecycle
+      id: tests
+      run: go test -race -json -count=1 -p 1 -timeout 10m ./internal/learning -run '^(TestAvailability|TestLearningWorkers)'
+        | tee "$RUNNER_TEMP/go-race.jsonl"
+    - name: Require executed regressions and report skips
+      if: ${{ always() && steps.tests.outcome != 'skipped' }}
+      run: python3 .github/scripts/summarize-go-tests.py race "$RUNNER_TEMP/go-race.jsonl"
