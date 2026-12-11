@@ -450,5 +450,6 @@
       "title": "404s when deleting a webhook that does not exist",
       "reason": "Deleting a missing webhook returns 200, skipped until the API settles on 404 vs 200."
     }
-  ]
+  ],
+  "vitestMinimumTests": 1205
 }

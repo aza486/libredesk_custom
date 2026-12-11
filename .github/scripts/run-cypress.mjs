@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { baseline, root, filesFor, requireHostedCI, checkSourcePolicy, summary } from './frontend-contracts.mjs'
+import { validateCypress } from './frontend-reports.mjs'
 
 requireHostedCI()
 checkSourcePolicy()
@@ -24,29 +25,5 @@ const result = await cypress.run({
     supportFile: path.join(root, `frontend/cypress/support/ci-${kind}.js`)
   }
 })
-assert(!result.failures && Array.isArray(result.runs) && result.totalFailed === 0, 'Cypress failed or did not run')
-let passed = 0
-let pending = 0
-const seen = new Set()
-const lines = []
-const allowedPending = baseline.cypressPending.map((entry) => `${entry.file}\0${entry.title}`)
-for (const run of result.runs) {
-  const file = path.relative(root, run.spec.absolute).split(path.sep).join('/')
-  assert(expected.has(file) && !seen.has(file) && !run.error, 'Missing/duplicate/failed Cypress spec')
-  assert(run.tests.length > 0, `Empty Cypress spec: ${file}`)
-  seen.add(file)
-  for (const test of run.tests) {
-    if (test.state === 'passed') passed++
-    else {
-      const index = allowedPending.indexOf(`${file}\0${test.title.at(-1)}`)
-      assert(test.state === 'pending' && index >= 0, `Unexpected unexecuted Cypress test in ${file}`)
-      allowedPending.splice(index, 1)
-      pending++
-      lines.push(`Known pending: ${file} / ${test.title.at(-1)}`)
-    }
-  }
-  lines.push(`${file}: ${run.tests.length} tests, ${run.stats.failures} failed`)
-}
-assert(seen.size === expected.size && passed > 0, 'Missing Cypress spec execution')
-assert(result.totalTests === passed + pending && result.totalPassed === passed && result.totalPending === pending && result.totalSkipped === 0, 'Cypress counts do not match complete execution')
-summary(`Cypress ${kind}: ${seen.size} specs / ${passed} passed / ${pending} known pending`, lines)
+const checked = validateCypress(result, [...expected], baseline.cypressPending, root, kind)
+summary(checked.title, checked.lines)

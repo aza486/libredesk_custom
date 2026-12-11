@@ -55,6 +55,22 @@ jobs:
         cache-dependency-path: frontend/pnpm-lock.yaml
     - name: Verify Node and pnpm contracts
       run: node .github/scripts/check-frontend-toolchain.mjs
+    - name: Test CI helpers with synthetic inputs
+      run: |
+        python3 -m unittest discover -s .github/scripts -p test_frontend_preflight.py
+        node .github/scripts/test-frontend-reports.mjs
+    - name: Verify mandatory quality runner prerequisites
+      run: python3 .github/scripts/frontend-runner-preflight.py quality --install-missing
+    - name: Validate frontend workflow semantics with pinned actionlint
+      run: |
+        tool_dir="$(mktemp -d "$RUNNER_TEMP/pixeldesk-actionlint.XXXXXX")"
+        trap 'rm -rf -- "$tool_dir"' EXIT
+        curl --proto '=https' --tlsv1.2 --retry 2 --retry-max-time 60 --connect-timeout 10 --max-time 60 -fsSL \
+          https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz \
+          -o "$tool_dir/actionlint.tar.gz"
+        printf '%s  %s\n' '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8' "$tool_dir/actionlint.tar.gz" | sha256sum --check --status
+        tar --extract --gzip --no-same-owner --file "$tool_dir/actionlint.tar.gz" --directory "$tool_dir" actionlint
+        "$tool_dir/actionlint" .github/workflows/frontend-ci.yml
     - name: Install frozen frontend dependencies
       working-directory: frontend
       run: pnpm install --frozen-lockfile
@@ -159,12 +175,18 @@ jobs:
         go mod download
         go mod verify
         mkdir -p "$GOBIN"
+    - name: Collect and prepare mandatory runtime prerequisites on hosted Ubuntu
+      run: python3 .github/scripts/frontend-runner-preflight.py runtime --install-missing
     - name: Install frozen dependencies and Cypress
       working-directory: frontend
       run: pnpm install --frozen-lockfile
     - name: Verify Cypress binary and native system libraries
       working-directory: frontend
-      run: pnpm exec cypress verify
+      run: |
+        cypress_version="$(node -p "require('cypress/package.json').version")"
+        python3 ../.github/scripts/frontend-runner-preflight.py runtime \
+          --cypress-binary "$CYPRESS_CACHE_FOLDER/$cypress_version/Cypress/Cypress"
+        pnpm exec cypress verify
     - name: Build main, widget, backend and stuff runtime assets
       env:
         LIBREDESK_VERSION: v0.0.0-ci.${{ github.run_number }}
