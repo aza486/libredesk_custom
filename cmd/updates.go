@@ -14,7 +14,8 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-const updateCheckURL = "https://updates.libredesk.io/updates.json"
+// No PixelDesk update feed exists yet. Never fall back to upstream releases.
+const updateCheckURL = ""
 
 const updateCheckTimeout = 10 * time.Second
 
@@ -43,6 +44,11 @@ var reSemver = regexp.MustCompile(`-(.*)`)
 // at the given intervals. On detecting a new update (new semver), it
 // sets the global update status that renders a prompt on the UI.
 func checkUpdates(curVersion string, interval time.Duration, app *App) {
+	// Also protects existing configurations with app.check_updates = true.
+	if updateCheckURL == "" {
+		return
+	}
+
 	// Strip -* suffix.
 	curVersion = reSemver.ReplaceAllString(curVersion, "")
 

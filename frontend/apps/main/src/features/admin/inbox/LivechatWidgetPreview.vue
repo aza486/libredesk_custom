@@ -189,7 +189,7 @@
               class="flex items-center justify-center pb-1.5 shrink-0"
             >
               <span class="text-[10px] text-muted-foreground/70"
-                >Powered by <span class="font-medium">libredesk</span></span
+                >Powered by <span class="font-medium">PixelDesk</span></span
               >
             </div>
           </template>

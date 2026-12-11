@@ -29,11 +29,12 @@
           <p class="text-sm text-muted-foreground">{{ $t('admin.inbox.help.livechat') }}</p>
           <a
             href="https://docs.libredesk.io/configuration/livechat"
+            title="LibreDesk upstream documentation"
             target="_blank"
             rel="noopener noreferrer"
             class="link-style text-sm"
           >
-            {{ $t('globals.terms.learnMore') }}
+            {{ $t('globals.terms.learnMore') }} (LibreDesk upstream)
           </a>
         </div>
       </div>
@@ -43,11 +44,12 @@
           <p class="text-sm text-muted-foreground">{{ $t('admin.inbox.help.email') }}</p>
           <a
             href="https://docs.libredesk.io/configuration/connecting-inboxes"
+            title="LibreDesk upstream documentation"
             target="_blank"
             rel="noopener noreferrer"
             class="link-style text-sm"
           >
-            {{ $t('globals.terms.learnMore') }}
+            {{ $t('globals.terms.learnMore') }} (LibreDesk upstream)
           </a>
         </div>
         <div class="space-y-1">
@@ -55,11 +57,12 @@
           <p class="text-sm text-muted-foreground">{{ $t('admin.inbox.help.livechat') }}</p>
           <a
             href="https://docs.libredesk.io/configuration/livechat"
+            title="LibreDesk upstream documentation"
             target="_blank"
             rel="noopener noreferrer"
             class="link-style text-sm"
           >
-            {{ $t('globals.terms.learnMore') }}
+            {{ $t('globals.terms.learnMore') }} (LibreDesk upstream)
           </a>
         </div>
       </div>

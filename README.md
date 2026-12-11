@@ -1,21 +1,24 @@
-# LibreDesk Custom
+# PixelDesk
 
-> A customized LibreDesk instance extended for an internal customer-support and AI-assisted email workflow.
+> An independently maintained project based on LibreDesk, extended for customer support and AI-assisted email workflows.
 
-This repository contains my customized version of [LibreDesk](https://github.com/abhinavxd/libredesk), an open-source, self-hosted customer support platform.
+Maintainer: **Daniel Podjapolski / aza486**. Current repository:
+[aza486/libredesk_custom](https://github.com/aza486/libredesk_custom).
+
+PixelDesk is my independently maintained adaptation of [LibreDesk](https://github.com/abhinavxd/libredesk), an open-source, self-hosted customer support platform.
 
 The project was extended and adapted for a specific internal workflow around **customer emails, ticket management, AI-assisted processing and human approval**.
 
 ## ⚠️ Project Scope & Dependencies
 
-This repository contains the **LibreDesk application and my custom modifications**, but it is only one part of the complete system.
+This repository contains the **PixelDesk application and my custom modifications**, but it is only one part of the complete system.
 
 The fully functional internal solution consists of several connected components:
 
 ```text
 Customer Email
       ↓
-   LibreDesk
+   PixelDesk
       ↓
       n8n
       ↓
@@ -25,16 +28,21 @@ Customer Email
       ↓
  Human Approval
       ↓
-   LibreDesk
+   PixelDesk
       ↓
  Customer Response
 ```
 
-The corresponding **n8n workflows and PostgreSQL databases are private and are therefore not included in this repository**.
+Production **n8n workflows and PostgreSQL data are private**. Versioned
+installation templates and synthetic schema artifacts are available under
+`local-install/`; they do not contain the production system.
 
-This means that cloning this repository provides the LibreDesk application and its visible code-level customizations, but **does not reproduce the complete production system**.
+This means that cloning this repository provides the PixelDesk application and its visible code-level customizations, but **does not reproduce the complete production system**.
 
-Some functionality may therefore be unavailable or behave differently in a standalone installation.
+The planned installer provides one complete installation including PostgreSQL,
+Redis, n8n, pgvector, Anonymizer and Learning infrastructure. It is not implemented
+yet. Core operation should tolerate unconfigured or unavailable supplemental AI
+services; Learning database startup coupling still needs separate work.
 
 This separation is intentional because the private components contain **internal business logic, customer-related data structures, workflow configurations and other non-public information**.
 
@@ -56,18 +64,18 @@ The project therefore combines **frontend development, backend/API integration, 
 
 ## My Contributions
 
-### Frontend & LibreDesk
+### Frontend & PixelDesk
 
 * Customized the Vue.js interface
 * Modified navigation and inbox views
 * Added and adjusted ticket counters and badges
 * Customized tags, teams and ticket states
 * Adapted UI elements to the internal workflow
-* Integrated LibreDesk into the surrounding automation architecture
+* Integrated PixelDesk into the surrounding automation architecture
 
 ### Automation & AI
 
-The customized LibreDesk instance is connected to a private **n8n automation environment**.
+The PixelDesk application is connected to a private **n8n automation environment**.
 
 The workflow can:
 
@@ -81,7 +89,8 @@ The workflow can:
 8. Send the approved response
 9. Update the ticket status
 
-The automation and database components are intentionally kept private and are not part of this repository.
+Production workflows and data remain private; the repository contains installation
+and schema preparation, not those private configurations.
 
 ### Infrastructure
 
@@ -144,10 +153,10 @@ The repository intentionally does **not** contain:
 * Private PostgreSQL databases
 * Internal n8n workflows
 * Credentials or API keys
-* Internal business logic that is not required for the LibreDesk application
+* Internal business logic that is not required for the PixelDesk application
 * Other confidential infrastructure configuration
 
-The public repository therefore represents the **LibreDesk/custom-development part of the project**, while the complete production architecture remains private.
+The public repository therefore represents the **PixelDesk part of the project**, while the complete production architecture remains private.
 
 ## Original Project
 
@@ -165,13 +174,13 @@ This repository contains modifications and extensions made for my specific use c
 
 🚧 **Active development**
 
-The LibreDesk customizations and the connected internal automation system continue to evolve.
+PixelDesk and the connected internal automation system continue to evolve.
 
 ---
 
-### Author
+### PixelDesk Maintainer
 
-**Daniel Podjapolski**
+**Daniel Podjapolski / aza486**
 
 Media Design · Frontend Development · Automation · AI Workflows
 

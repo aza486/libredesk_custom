@@ -8,11 +8,12 @@
       <p>{{ $t('admin.template.help') }}</p>
       <a
         href="https://docs.libredesk.io/configuration/email-templates"
+        title="LibreDesk upstream documentation"
         target="_blank"
         rel="noopener noreferrer"
         class="link-style"
       >
-        {{ $t('globals.terms.learnMore') }}
+        {{ $t('globals.terms.learnMore') }} (LibreDesk upstream)
       </a>
     </template>
   </AdminSplitLayout>

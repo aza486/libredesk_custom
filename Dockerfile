@@ -16,5 +16,5 @@ RUN chmod 0755 /libredesk/libredesk
 # Expose app port
 EXPOSE 9000
 
-# Start Libredesk
+# Start PixelDesk (binary name retained for compatibility)
 CMD ["./libredesk"]

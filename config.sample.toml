@@ -4,8 +4,9 @@ log_level = "debug"
 # Environment: dev, prod.
 # Setting to "dev" will enable color logging in terminal.
 env = "dev"
-# Whether to automatically check for application updates on start up, app updates are shown as a banner in the admin panel.
-check_updates = true
+# Reserved for the future PixelDesk update channel. No feed is configured yet;
+# automatic checks stay disabled even if an existing configuration sets true.
+check_updates = false
 # Encryption key. Generate using `openssl rand -hex 16` must be 32 characters long.
 encryption_key = "your-32-char-random-string-here!"
 # Path to a directory with custom static files and templates to override the defaults.
@@ -207,7 +208,7 @@ requests_per_minute = 10
 endpoint = ""
 token = "" # Prefer LIBREDESK_AI_FEEDBACK__TOKEN from the deployment secret store.
 # Both must be explicitly configured for HTTP, and endpoint must match exactly.
-# Use one stable private n8n IP in the network shared with Libredesk, never a CIDR.
+# Use one stable private n8n IP in the network shared with PixelDesk, never a CIDR.
 internal_http_endpoint = ""
 internal_http_ip = ""
 
@@ -237,7 +238,7 @@ internal_http_endpoint = ""
 internal_http_ip = ""
 
 # Optional human review integration. Separate least-privilege pg-n8n account.
-# SQL installation is explicit; this does not use the Libredesk database.
+# SQL installation is explicit; this does not use the PixelDesk database.
 [ai_learning]
 database_dsn = ""
 # Separate technical case publisher. Install SQL005 and SQL006 before enabling.
@@ -246,7 +247,7 @@ case_publisher_enabled = false
 case_publisher_database_dsn = "" # Dedicated restricted pg-n8n publisher role; required when enabled.
 embedding_endpoint = "" # HTTPS /v1/embeddings (OpenAI-compatible)
 embedding_token = "" # Full Authorization header value, e.g. Bearer ...
-# Legacy keys below are ignored by Libredesk review/publishing (local validation only).
+# Legacy keys below are ignored by PixelDesk review/publishing (local validation only).
 # This does not change anonymization in the n8n ingestion/Learning Processor workflows.
 anonymizer_endpoint = ""
 anonymizer_token = ""

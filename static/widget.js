@@ -1,5 +1,5 @@
 /**
- * Libredesk Chat Widget
+ * PixelDesk Chat Widget
  * Embeddable chat widget for websites
  */
 (function () {
@@ -130,7 +130,7 @@
                 this.setupEventListeners();
                 this.startPageTracking();
             } catch (error) {
-                console.error('Failed to initialize Libredesk Widget:', error);
+                console.error('Failed to initialize PixelDesk Widget:', error);
             }
         }
 
@@ -623,7 +623,7 @@
 
     window.initLibredesk = function (config = {}) {
         if (window.Libredesk && window.Libredesk instanceof Libredesk) {
-            console.warn('Libredesk Widget is already initialized');
+            console.warn('PixelDesk Widget is already initialized');
             return window.Libredesk;
         }
         window.Libredesk = new Libredesk(config);

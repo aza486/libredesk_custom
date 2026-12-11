@@ -420,8 +420,8 @@ func main() {
 		}
 	}()
 
-	// Start the app update checker.
-	if ko.Bool("app.check_updates") {
+	// Start only when PixelDesk has an explicitly configured update feed.
+	if ko.Bool("app.check_updates") && updateCheckURL != "" {
 		go checkUpdates(versionString, time.Hour*1, app)
 	}
 

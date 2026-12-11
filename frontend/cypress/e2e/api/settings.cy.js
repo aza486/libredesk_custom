@@ -29,7 +29,7 @@ describe('API: general settings', () => {
   })
 
   it('persists a changed site name', () => {
-    const siteName = `Libredesk ${Date.now()}`
+    const siteName = `PixelDesk ${Date.now()}`
     cy.api('PUT', '/api/v1/settings/general', { ...original, 'app.site_name': siteName })
       .its('status')
       .should('eq', 200)

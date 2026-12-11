@@ -9,11 +9,12 @@
       <p>{{ $t('admin.contextLink.help.detail') }}</p>
       <a
         href="https://docs.libredesk.io/configuration/context-links"
+        title="LibreDesk upstream documentation"
         target="_blank"
         rel="noopener noreferrer"
         class="link-style"
       >
-        {{ $t('globals.terms.learnMore') }}
+        {{ $t('globals.terms.learnMore') }} (LibreDesk upstream)
       </a>
     </template>
   </AdminSplitLayout>

@@ -55,11 +55,12 @@
       <p>{{ t('admin.ai.snippetsHelp') }}</p>
       <a
         href="https://docs.libredesk.io/configuration/ai#snippets"
+        title="LibreDesk upstream documentation"
         target="_blank"
         rel="noopener noreferrer"
         class="link-style"
       >
-        {{ t('globals.terms.learnMore') }}
+        {{ t('globals.terms.learnMore') }} (LibreDesk upstream)
       </a>
     </template>
   </AdminSplitLayout>

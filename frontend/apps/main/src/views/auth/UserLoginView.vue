@@ -9,7 +9,7 @@
       <CardContent class="p-6 space-y-5">
         <div class="space-y-1 text-center">
           <CardTitle class="text-2xl font-bold text-foreground">
-            {{ appSettingsStore.public_config?.['app.site_name'] || 'libredesk' }}
+            {{ appSettingsStore.public_config?.['app.site_name'] || 'PixelDesk' }}
           </CardTitle>
           <p class="text-sm text-muted-foreground">{{ t('auth.signIn') }}</p>
         </div>
@@ -147,13 +147,7 @@ const loginForm = ref({
 const oidcProviders = ref([])
 const appSettingsStore = useAppSettingsStore()
 
-// Demo build has the credentials prefilled.
-const isDemoBuild = import.meta.env.VITE_DEMO_BUILD === 'true'
-
-const demoCredentials = {
-  email: 'demo@libredesk.io',
-  password: 'demo@libredesk.io'
-}
+// PixelDesk has no public demo account; never prefill upstream demo credentials.
 
 const oidcErrorKeys = {
   oidc_invalid_client: 'auth.oidcInvalidClient',
@@ -165,11 +159,6 @@ const oidcErrorKeys = {
 }
 
 onMounted(async () => {
-  // Prefill the login form with demo credentials if it's a demo build
-  if (isDemoBuild) {
-    loginForm.value.email = demoCredentials.email
-    loginForm.value.password = demoCredentials.password
-  }
   fetchOIDCProviders()
   showOIDCError()
 })

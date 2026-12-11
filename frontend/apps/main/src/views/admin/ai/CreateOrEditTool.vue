@@ -13,11 +13,12 @@
       <p>{{ t('admin.ai.toolsHelp') }}</p>
       <a
         href="https://docs.libredesk.io/configuration/ai#tools"
+        title="LibreDesk upstream documentation"
         target="_blank"
         rel="noopener noreferrer"
         class="link-style"
       >
-        {{ t('globals.terms.learnMore') }}
+        {{ t('globals.terms.learnMore') }} (LibreDesk upstream)
       </a>
     </template>
   </AdminSplitLayout>

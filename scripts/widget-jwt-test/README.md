@@ -14,7 +14,7 @@ python -m http.server 8005
 
 Open `http://localhost:8005`, then fill in:
 
-- **baseURL**: your Libredesk instance (default `http://localhost:8001` - Default points to the widget dev server, not the API server)
+- **baseURL**: your PixelDesk instance (default `http://localhost:8001` - Default points to the widget dev server, not the API server)
 - **inboxID**: the livechat inbox's UUID (from the inbox's installation snippet)
 - **Signing secret**: the "Secret Key" from that inbox's Security tab
 

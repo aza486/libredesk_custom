@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 const updatesPayload = `{
@@ -56,4 +57,13 @@ func TestFetchAppUpdateNon200(t *testing.T) {
 	if out != nil {
 		t.Fatalf("expected nil result on error, got %+v", out)
 	}
+}
+
+// No configured feed must mean no wait, no dereference and no HTTP request,
+// including callers with a legacy app.check_updates=true configuration.
+func TestCheckUpdatesDisabledForPixelDesk(t *testing.T) {
+	if updateCheckURL != "" {
+		t.Fatal("PixelDesk release feed requires a separately reviewed update-channel change")
+	}
+	checkUpdates("v0.0.0", time.Hour, nil)
 }

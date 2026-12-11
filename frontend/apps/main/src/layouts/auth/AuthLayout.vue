@@ -7,12 +7,12 @@
     </main>
     <div class="flex justify-center mb-6">
       <a
-        href="https://libredesk.io/"
+        href="https://github.com/aza486/libredesk_custom"
         class="text-xs text-center text-muted-foreground"
         target="_blank"
         rel="noopener noreferrer"
       >
-        Powered by libredesk
+        Powered by PixelDesk
       </a>
     </div>
   </div>

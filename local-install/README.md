@@ -35,7 +35,7 @@ Produktionsvolumes, Workflows, Schlüssel oder Zugangsdaten übernehmen.
 
 ```sh
 # Auf dem neuen Server: URL und freigegebenen Commit bewusst einsetzen.
-git clone <PRIVATE_LIBREDESK_REPOSITORY_URL> /opt/libredesk-custom
+git clone https://github.com/aza486/libredesk_custom.git /opt/libredesk-custom
 cd /opt/libredesk-custom
 git checkout <FREIGEGEBENER_COMMIT>
 cp config.sample.toml config.toml
@@ -49,7 +49,7 @@ DB-Namen/Zugang in TOML und ENV müssen übereinstimmen. Das Systempasswort muss
 die vorhandenen Stärkeanforderungen erfüllen. Secrets im geschützten Editor oder
 vorhandenen Secret-Werkzeug setzen, nicht in diese Anleitung oder Shell-Historie.
 `config.toml` und beide späteren `.env`-Dateien nur für den Betreiber lesbar halten.
-`OPENAI_API_KEY`/`TRANSCRIPTION_PROVIDER` erst für verwendete LibreDesk-Funktionen
+`OPENAI_API_KEY`/`TRANSCRIPTION_PROVIDER` erst für verwendete PixelDesk-Funktionen
 einrichten. Ohne E-Mail-Postfach soll der Anwendungsstart funktionieren;
 der tatsächliche Empfang/Versand benötigt eingerichtete Postfächer und Transportzugänge.
 
@@ -65,7 +65,7 @@ docker compose -p libredesk-custom -f docker-compose.yml exec -T app ./libredesk
 Das bestehende Dockerfile benötigt dieses neue Linux-Binary für die Zielarchitektur.
 Compose wartet auf PostgreSQL-Health und gestartetes Redis; App-Installation/
 Upgrade laufen bereits im vorhandenen Startkommando. Bei fehlender Bereitschaft
-erst Status prüfen, nicht blind erneut initialisieren. Öffentliche LibreDesk-URL
+erst Status prüfen, nicht blind erneut initialisieren. Öffentliche PixelDesk-URL
 anschließend unter den bestehenden allgemeinen Einstellungen (`app.root_url`)
 setzen. Für erste Funktionstests Postfächer/SMTP/IMAP erst nach Bedarf einrichten.
 
@@ -169,7 +169,7 @@ chmod 600 .env
 
 `N8N_POSTGRES_PASSWORD` und `N8N_ENCRYPTION_KEY` mit **neuen unabhängigen Secrets**
 füllen; leere Werte verhindern die Compose-Auflösung. Die Datenbankvariablen
-betreffen pg-n8n, nicht die LibreDesk-Datenbank. Der initiale DB-Owner ist kein
+betreffen pg-n8n, nicht die PixelDesk-Datenbank. Der initiale DB-Owner ist kein
 späteres Workflow-Laufzeitcredential. `N8N_HOST`, `WEBHOOK_URL`, Protokoll und
 Cookie-/Proxy-Einstellungen an den Testserver anpassen. Die Beispiele verwenden
 direktes HTTP; bei vorgeschaltetem TLS-Proxy URL und Secure-Cookie entsprechend
@@ -196,7 +196,7 @@ docker compose -p n8n ps
 ```
 
 `volume create` leert vorhandene Volumes **nicht**; deshalb vorher Namen prüfen.
-LibreDesk muss zuerst die zwei extern referenzierten Netze erzeugen. Projektnamen
+PixelDesk muss zuerst die zwei extern referenzierten Netze erzeugen. Projektnamen
 **`libredesk-custom`** und **`n8n`** beibehalten; der neue Compose setzt zusätzlich
 `name: n8n`, damit der Unterordner keine abweichende Netzidentität verursacht.
 n8n erzeugt `n8n_n8n_network` selbst. Kein manuelles Netzwerk-Anhängen nötig.
@@ -225,7 +225,7 @@ Den unveränderten getrackten F15-01-Bestand verwenden. Explizite libpq-Verbindu
 auf die **neue** pg-n8n-DB einstellen (`PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`,
 geschützte Passwortbereitstellung). Vom Testhost ist der Port **5434**, intern
 `pg-n8n:5432`. Neues Extension-Installationskonto und getrennten vertrauenswürdigen
-Schema-Owner einrichten; nicht gegen LibreDesk oder eine Produktions-DB ausführen.
+Schema-Owner einrichten; nicht gegen PixelDesk oder eine Produktions-DB ausführen.
 
 ```sh
 cd /opt/libredesk-custom/local-install/n8n-postgres
@@ -261,8 +261,8 @@ Bestehende Exporte werden hier nicht verändert. Alte Credential-IDs ersetzen
 keine neuen Zugangsdaten oder Projekt-/Owner-Zuordnungen.
 
 - PostgreSQL-Credentials auf neue Rollen/DBs zuordnen: Workflow, Vector und
-  LibreDesk-Registry-Lesen separat; LibreDesk-Learning-/Publisher-DSNs gemäß Vertrag.
-- Neuen aktiven LibreDesk-Integrationsagenten mit beliebiger ID und API-Key/Secret
+  PixelDesk-Registry-Lesen separat; PixelDesk-Learning-/Publisher-DSNs gemäß Vertrag.
+- Neuen aktiven PixelDesk-Integrationsagenten mit beliebiger ID und API-Key/Secret
   erstellen. Nur benötigte Ticket-/Inbox-Rechte und `messages:read`, `messages:write`,
   `conversations:update_tags`, `conversations:add_system_tags`, ggf. Status/
   Priorität und `messages:write_spam_detection_note` vergeben. Neue ID separat in
@@ -270,7 +270,7 @@ keine neuen Zugangsdaten oder Projekt-/Owner-Zuordnungen.
 - Neue OpenAI- und externe Bestell-/Produktsuch-Credentials zuordnen; LAN-Ziele
   und passende CA prüfen. Eingangs-, Feedback-, Style- und Versandabschluss-
   Webhooks samt notwendigen Sender-/Empfänger-Secrets bewusst einrichten;
-  LibreDesk-Abonnements nicht aus Datenbankkopien ableiten.
+  PixelDesk-Abonnements nicht aus Datenbankkopien ableiten.
 - Vor Funktionsaktivierung bekannte F15-Vertragslücken berücksichtigen:
   Spam-Notizzweck/-Erfolgskette und kontaktlose interne Tickets. Eingangsauthentisierung
   bleibt die gesonderte F15-02-Abnahme; dieser Bestand implementiert sie nicht.
@@ -298,15 +298,15 @@ synthetischen Daten durchführen:
 
 | Verbraucher | Interne Ziele |
 |---|---|
-| LibreDesk | `db:5432`, `redis:6379`, `n8n:5678` |
+| PixelDesk | `db:5432`, `redis:6379`, `n8n:5678` |
 | n8n | `pg-n8n:5432`, `libredesk_db:5432`, `libredesk_app:9000`, `anonymizer:8001/analyze` |
 
-Hostports bleiben wie im Bestand: LibreDesk 9000, n8n 5678, pg-n8n 5434,
-Anonymizer 8001; LibreDesk-DB/Redis nur Host-Loopback 5432/6379.
+Hostports bleiben wie im Bestand: PixelDesk 9000, n8n 5678, pg-n8n 5434,
+Anonymizer 8001; PixelDesk-DB/Redis nur Host-Loopback 5432/6379.
 Proxy-/Basis-URLs und freie Ports für den Testserver passend konfigurieren.
 Kein Zugriff auf produktive Endpunkte, keine echten Kundenmails.
 
-Abnehmen: leerer LibreDesk-Start/Systemdatenprüfung, F15-01-Schema-Check,
+Abnehmen: leerer PixelDesk-Start/Systemdatenprüfung, F15-01-Schema-Check,
 Anonymizer mit synthetischem Text, neue Credentials, ein ausgewählter Eingang/
 Analyse-Pfad sowie Feedback/Versandabschluss bei Bedarf. Erst nach diesen Tests
 gewünschte Workflows bewusst aktivieren. Historische Datenübernahme, neue
