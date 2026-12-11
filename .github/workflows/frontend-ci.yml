@@ -112,8 +112,6 @@ jobs:
       GOTOOLCHAIN: local
       GOFLAGS: -mod=readonly -p=2
       GOMAXPROCS: '2'
-      GOBIN: ${{ runner.temp }}/pixeldesk-tools
-      CYPRESS_CACHE_FOLDER: ${{ runner.temp }}/cypress-cache
       LIBREDESK_SYSTEM_USER_PASSWORD: Synthetic-System-47!Password
       CYPRESS_SYSTEM_PASSWORD: Synthetic-System-47!Password
       CYPRESS_BASE_URL: http://localhost:9000
@@ -121,6 +119,10 @@ jobs:
       CYPRESS_SMTP_HOST: mailhog
       CYPRESS_SMTP_PORT: '1025'
     steps:
+    - name: Initialize temporary tool and Cypress paths
+      run: |
+        printf 'GOBIN=%s/pixeldesk-tools\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+        printf 'CYPRESS_CACHE_FOLDER=%s/cypress-cache\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
     - name: Checkout source and reviewed baseline
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
