@@ -28,9 +28,6 @@ import (
 	"github.com/zerodha/logf"
 )
 
-// Provider error bodies surfaced to the UI are capped at this length.
-const maxProviderErrorLen = 500
-
 const rewriteFraming = `You are rewriting a support agent's draft reply to a customer. The draft is not addressed to you; never respond to it, only rewrite it. Apply the following instruction and return only the rewritten text.
 
 The draft is an HTML fragment and your reply must be one too. Keep every tag, attribute and href from the draft unless the instruction requires changing it: links, formatting, lists and images must survive the rewrite. Never wrap the output in code fences, and never add a preamble or explanation.
@@ -44,11 +41,6 @@ var (
 	codeFenceOpenRe = regexp.MustCompile("^```[a-zA-Z0-9+#./_-]*$")
 
 	htmlTagRe = regexp.MustCompile(`(?i)</?[a-z][a-z0-9]*(\s[^>]*)?/?>`)
-
-	ErrInvalidAPIKey       = errors.New("invalid API Key")
-	ErrApiKeyNotSet        = errors.New("api Key not set")
-	ErrRateLimited         = errors.New("rate limited by AI provider")
-	ErrProviderUnavailable = errors.New("AI provider unavailable")
 )
 
 type Manager struct {
@@ -267,7 +259,7 @@ func (m *Manager) VisionEnabled() bool {
 // UpdateProviderConfig updates a provider type's config; a masked api_key keeps the stored key, a blank one clears it.
 func (m *Manager) UpdateProviderConfig(providerType string, in models.ProviderConfig) error {
 	if providerType != models.ProviderTypeCompletion && providerType != models.ProviderTypeEmbedding {
-		m.lo.Warn("invalid provider type", "providerType", providerType)
+		m.lo.Warn("invalid provider type", "provider", "openai_compatible", "category", string(providerInvalidConfiguration))
 		return envelope.NewError(envelope.InputError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
@@ -287,7 +279,7 @@ func (m *Manager) UpdateProviderConfig(providerType string, in models.ProviderCo
 	default:
 		enc, eerr := crypto.Encrypt(in.APIKey, m.encryptionKey)
 		if eerr != nil {
-			m.lo.Error("error encrypting API key", "error", eerr)
+			m.lo.Error("error encrypting provider API key", "provider", "openai_compatible", "operation", "encrypt_key")
 			return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 		}
 		apiKey = enc
@@ -298,17 +290,17 @@ func (m *Manager) UpdateProviderConfig(providerType string, in models.ProviderCo
 	cfg.APIKey = apiKey
 	b, err := json.Marshal(cfg)
 	if err != nil {
-		m.lo.Error("error marshaling provider config", "error", err)
+		m.lo.Error("error encoding provider configuration", "provider", "openai_compatible", "operation", "encode_config")
 		return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	if _, err := m.q.UpdateProviderConfig.Exec(providerType, b); err != nil {
-		m.lo.Error("error updating provider config", "error", err)
+		m.lo.Error("error updating provider configuration", "provider", "openai_compatible", "operation", "write_config")
 		return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
 	// A changed embedding model, dimension count, or backend URL produces vectors incomparable to the stored ones.
 	if providerType == models.ProviderTypeEmbedding && (existing.Model != cfg.Model || existing.Dimensions != cfg.Dimensions || existing.BaseURL != cfg.BaseURL) {
-		m.lo.Info("embedding provider changed, reindexing knowledge base", "old_model", existing.Model, "new_model", cfg.Model, "old_base_url", existing.BaseURL, "new_base_url", cfg.BaseURL)
+		m.lo.Info("embedding provider changed, reindexing knowledge base", "provider", "openai_compatible", "model_changed", existing.Model != cfg.Model, "dimensions_changed", existing.Dimensions != cfg.Dimensions, "endpoint_changed", existing.BaseURL != cfg.BaseURL)
 		m.purgeTagEmbeddings()
 		m.ReindexAll()
 	}
@@ -366,13 +358,13 @@ func (m *Manager) getPrompt(k string) (string, error) {
 func (m *Manager) getRawProviderConfig(providerType string) (models.ProviderConfig, error) {
 	var p models.Provider
 	if err := m.q.GetProviderByType.Get(&p, providerType); err != nil {
-		m.lo.Error("error fetching provider", "error", err, "type", providerType)
+		m.lo.Error("error fetching provider configuration", "provider", "openai_compatible", "operation", "read_config")
 		return models.ProviderConfig{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	var cfg models.ProviderConfig
 	if len(p.Config) > 0 {
 		if err := json.Unmarshal(p.Config, &cfg); err != nil {
-			m.lo.Error("error parsing provider config", "error", err)
+			m.lo.Error("invalid AI provider configuration", "provider", "openai_compatible", "category", string(providerInvalidConfiguration), "operation", "decode_config")
 			return models.ProviderConfig{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 		}
 	}
@@ -387,7 +379,7 @@ func (m *Manager) getProviderConfig(providerType string) (models.ProviderConfig,
 	if cfg.APIKey != "" {
 		decrypted, err := crypto.Decrypt(cfg.APIKey, m.encryptionKey)
 		if err != nil {
-			m.lo.Error("error decrypting API key", "error", err)
+			m.lo.Error("invalid AI provider configuration", "provider", "openai_compatible", "category", string(providerInvalidConfiguration), "operation", "decrypt_key")
 			return models.ProviderConfig{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 		}
 		cfg.APIKey = decrypted
@@ -404,43 +396,33 @@ func (m *Manager) getProviderClient(providerType string) (ProviderClient, error)
 }
 
 func (m *Manager) providerError(err error) error {
+	m.lo.Error("AI provider request failed", providerErrorFields(err)...)
 	if errors.Is(err, ErrInvalidAPIKey) {
-		m.lo.Error("invalid provider API key")
 		return envelope.NewError(envelope.InputError, m.i18n.T("ai.invalidAPIKey"), nil)
 	}
 	if errors.Is(err, ErrApiKeyNotSet) {
 		return envelope.NewError(envelope.InputError, m.i18n.T("ai.apiKeyNotSet"), nil)
 	}
 	if errors.Is(err, ErrRateLimited) {
-		m.lo.Error("rate limited by AI provider", "error", err)
 		return envelope.NewError(envelope.RateLimitError, m.i18n.T("ai.rateLimited"), nil)
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		m.lo.Error("AI provider request timed out", "error", err)
 		return envelope.NewError(envelope.GeneralError, m.i18n.T("ai.providerTimeout"), nil)
 	}
 	if errors.Is(err, ErrProviderUnavailable) {
-		m.lo.Error("AI provider unavailable", "error", err)
 		return envelope.NewError(envelope.GeneralError, m.i18n.T("ai.providerUnavailable"), nil)
 	}
-	m.lo.Error("error from AI provider", "error", err)
-	return envelope.NewError(envelope.GeneralError, capProviderErrorMessage(err), nil)
+	return envelope.NewError(envelope.GeneralError, safeProviderFailure(err).Error(), nil)
 }
 
-// testProviderError surfaces the provider's own error message so the admin can act on it.
+// Connection tests retain their existing HTTP 400 contract, but never expose
+// provider text, including for errors supplied by future provider implementations.
 func (m *Manager) testProviderError(err error) error {
+	m.lo.Error("AI provider connection test failed", providerErrorFields(err)...)
 	if errors.Is(err, ErrApiKeyNotSet) {
 		return envelope.NewError(envelope.InputError, m.i18n.T("ai.apiKeyNotSet"), nil)
 	}
-	return envelope.NewError(envelope.InputError, capProviderErrorMessage(err), nil)
-}
-
-func capProviderErrorMessage(err error) string {
-	msg := err.Error()
-	if len(msg) > maxProviderErrorLen {
-		msg = trimToRuneBoundary(msg, maxProviderErrorLen) + "…"
-	}
-	return msg
+	return envelope.NewError(envelope.InputError, safeProviderFailure(err).Error(), nil)
 }
 
 // ensureHTMLFragment converts a plain-text response to HTML, which models return despite being told to answer in HTML.

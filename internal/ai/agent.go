@@ -48,12 +48,7 @@ func (m *Manager) RunAgentWithTools(ctx context.Context, systemPrompt string, hi
 	for _, msg := range messages {
 		imageCount += len(msg.Images)
 	}
-	toolNames := make([]string, len(defs))
-	for i, d := range defs {
-		toolNames[i] = d.Function.Name
-	}
-	m.lo.Debug("ai run starting", "model", cfg.Model, "vision", cfg.Vision, "max_steps", maxSteps, "history_messages", len(history), "images", imageCount, "tools", len(defs), "tool_names", strings.Join(toolNames, ","))
-	m.lo.Debug("ai run system prompt", "prompt", systemPrompt)
+	m.lo.Debug("ai run starting", "provider", "openai_compatible", "vision", cfg.Vision, "max_steps", maxSteps, "history_messages", len(history), "images", imageCount, "tools", len(defs))
 
 	for step := 0; step < maxSteps; step++ {
 		m.lo.Debug("ai run step", "step", step, "messages", len(messages))
@@ -61,10 +56,10 @@ func (m *Manager) RunAgentWithTools(ctx context.Context, systemPrompt string, hi
 		if err != nil {
 			return "", err
 		}
-		m.lo.Debug("ai run model response", "step", step, "content_len", len(res.Content), "tool_calls", len(res.ToolCalls), "content", res.Content, "prompt_tokens", res.Usage.PromptTokens, "completion_tokens", res.Usage.CompletionTokens)
+		m.lo.Debug("ai run model response", "step", step, "content_len", len(res.Content), "tool_calls", len(res.ToolCalls), "prompt_tokens", res.Usage.PromptTokens, "completion_tokens", res.Usage.CompletionTokens)
 
 		if len(res.ToolCalls) == 0 {
-			m.lo.Debug("ai run final answer", "answer", res.Content)
+			m.lo.Debug("ai run final answer", "content_len", len(res.Content))
 			return stripCodeFence(res.Content), nil
 		}
 
@@ -94,23 +89,23 @@ func (m *Manager) RunAgentWithTools(ctx context.Context, systemPrompt string, hi
 		m.lo.Warn("agent produced no answer within the step budget", "max_steps", maxSteps)
 		return "", envelope.NewError(envelope.GeneralError, m.i18n.T("ai.noAnswerWithinSteps"), nil)
 	}
-	m.lo.Debug("ai run final answer", "answer", res.Content, "forced", true)
+	m.lo.Debug("ai run final answer", "content_len", len(res.Content), "forced", true)
 	return stripCodeFence(res.Content), nil
 }
 
 func (m *Manager) executeToolCall(ctx context.Context, registry map[string]Tool, tc models.ToolCall) string {
-	m.lo.Debug("ai run tool call", "tool", tc.Function.Name, "args", tc.Function.Arguments)
+	m.lo.Debug("ai run tool call")
 	tool, ok := registry[tc.Function.Name]
 	if !ok {
-		m.lo.Warn("model called unknown tool", "tool", tc.Function.Name)
+		m.lo.Warn("model called unknown tool", "provider", "openai_compatible", "category", string(providerInvalidResponse))
 		return "error: unknown tool " + tc.Function.Name
 	}
 	out, err := tool.Execute(ctx, tc.Function.Arguments)
 	if err != nil {
-		m.lo.Error("error executing tool", "tool", tc.Function.Name, "error", err)
+		m.lo.Error("error executing tool", "category", "tool_execution")
 		return "the tool call failed"
 	}
-	m.lo.Debug("ai run tool result", "tool", tc.Function.Name, "result_len", len(out), "result", out)
+	m.lo.Debug("ai run tool result", "result_len", len(out))
 	return out
 }
 

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -129,7 +128,7 @@ func (o *OpenAIClient) SendChatCompletion(ctx context.Context, payload models.Ch
 	if !o.cfg.Vision {
 		messages = stripImages(messages)
 	}
-	o.lo.Debug("chat completion request", "model", model, "messages", len(messages), "images", sentImages, "vision", o.cfg.Vision, "tools", len(payload.Tools))
+	o.lo.Debug("chat completion request", "provider", "openai_compatible", "messages", len(messages), "images", sentImages, "vision", o.cfg.Vision, "tools", len(payload.Tools))
 
 	tokensParam := "max_tokens"
 	if _, ok := wantsMaxCompletionTokens.Load(o.cfg.BaseURL + "|" + model); ok {
@@ -158,19 +157,19 @@ func (o *OpenAIClient) SendChatCompletion(ctx context.Context, payload models.Ch
 
 	var parsed chatCompletionResponse
 	if err := json.Unmarshal(respBytes, &parsed); err != nil {
-		return models.ChatCompletionResult{}, fmt.Errorf("decoding response body: %w", err)
+		return models.ChatCompletionResult{}, &providerFailure{category: providerInvalidResponse}
 	}
 	if len(parsed.Choices) == 0 {
-		return models.ChatCompletionResult{}, fmt.Errorf("no response found")
+		return models.ChatCompletionResult{}, &providerFailure{category: providerInvalidResponse}
 	}
 
 	var usage models.TokenUsage
 	if len(parsed.Usage) > 0 {
 		if err := json.Unmarshal(parsed.Usage, &usage); err != nil {
-			o.lo.Warn("could not parse token usage from provider response", "error", err)
+			o.lo.Warn("could not parse token usage from provider response", "provider", "openai_compatible", "category", string(providerInvalidResponse))
 		}
 	}
-	o.lo.Debug("chat completion response", "model", model, "prompt_tokens", usage.PromptTokens, "completion_tokens", usage.CompletionTokens, "total_tokens", usage.TotalTokens)
+	o.lo.Debug("chat completion response", "provider", "openai_compatible", "prompt_tokens", usage.PromptTokens, "completion_tokens", usage.CompletionTokens, "total_tokens", usage.TotalTokens)
 	return models.ChatCompletionResult{
 		Content:   parsed.Choices[0].Message.Content,
 		ToolCalls: parsed.Choices[0].Message.ToolCalls,
@@ -245,10 +244,10 @@ func (o *OpenAIClient) embedBatch(ctx context.Context, model string, inputs []st
 
 	var parsed embeddingsResponse
 	if err := json.Unmarshal(respBytes, &parsed); err != nil {
-		return nil, fmt.Errorf("decoding embedding response: %w", err)
+		return nil, &providerFailure{category: providerInvalidResponse}
 	}
 	if len(parsed.Data) != len(inputs) {
-		return nil, fmt.Errorf("expected %d embeddings, got %d", len(inputs), len(parsed.Data))
+		return nil, &providerFailure{category: providerInvalidResponse}
 	}
 
 	// The API may return embeddings out of order; place each by its index.
@@ -256,10 +255,10 @@ func (o *OpenAIClient) embedBatch(ctx context.Context, model string, inputs []st
 	seen := make([]bool, len(inputs))
 	for _, d := range parsed.Data {
 		if d.Index < 0 || d.Index >= len(out) {
-			return nil, fmt.Errorf("embedding index %d out of range", d.Index)
+			return nil, &providerFailure{category: providerInvalidResponse}
 		}
 		if seen[d.Index] {
-			return nil, fmt.Errorf("duplicate embedding index %d", d.Index)
+			return nil, &providerFailure{category: providerInvalidResponse}
 		}
 		seen[d.Index] = true
 		out[d.Index] = d.Embedding
@@ -293,7 +292,7 @@ func (o *OpenAIClient) post(ctx context.Context, path string, body map[string]an
 
 	bodyBytes, err := json.Marshal(body)
 	if err != nil {
-		return nil, fmt.Errorf("marshalling request body: %w", err)
+		return nil, &providerFailure{category: providerInvalidRequest}
 	}
 
 	adaptations := 0
@@ -313,7 +312,7 @@ func (o *OpenAIClient) post(ctx context.Context, path string, body map[string]an
 					}
 					bodyBytes, err = json.Marshal(body)
 					if err != nil {
-						return nil, fmt.Errorf("marshalling request body: %w", err)
+						return nil, &providerFailure{category: providerInvalidRequest}
 					}
 					o.lo.Warn("AI provider rejected a request parameter, retrying without it; later requests will adapt it automatically", "param", param)
 					// Param adaptations have their own budget; don't spend a transient-retry slot on them.
@@ -330,7 +329,8 @@ func (o *OpenAIClient) post(ctx context.Context, path string, body map[string]an
 		if delay <= 0 {
 			delay = backoffDelay(attempt)
 		}
-		o.lo.Warn("retrying AI provider request after transient error", "attempt", attempt+1, "max_retries", maxRequestRetries, "delay", delay.String(), "error", err)
+		fields := append(providerErrorFields(err), "attempt", attempt+1, "max_retries", maxRequestRetries, "delay", delay.String())
+		o.lo.Warn("retrying AI provider request after transient error", fields...)
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
@@ -343,39 +343,60 @@ func (o *OpenAIClient) post(ctx context.Context, path string, body map[string]an
 func (o *OpenAIClient) doRequest(ctx context.Context, path string, bodyBytes []byte) ([]byte, time.Duration, bool, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, o.cfg.BaseURL+path, bytes.NewReader(bodyBytes))
 	if err != nil {
-		return nil, 0, false, fmt.Errorf("creating request: %w", err)
+		return nil, 0, false, &providerFailure{category: providerInvalidConfiguration}
 	}
 	req.Header.Set("Authorization", "Bearer "+o.cfg.APIKey)
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := o.client.Do(req)
 	if err != nil {
-		o.lo.Error("error making request to AI provider", "error", err)
-		return nil, 0, true, fmt.Errorf("%w: making HTTP request: %w", ErrProviderUnavailable, err)
+		failure := transportProviderFailure(err, true)
+		o.lo.Error("AI provider transport failed", providerErrorFields(failure)...)
+		return nil, 0, true, failure
 	}
 	defer resp.Body.Close()
 
 	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxProviderResponseBytes))
 	if err != nil {
-		o.lo.Error("error reading AI provider response", "error", err)
-		return nil, 0, true, fmt.Errorf("reading response body: %w", err)
+		failure := transportProviderFailure(err, false)
+		o.lo.Error("AI provider response read failed", providerErrorFields(failure)...)
+		return nil, 0, true, failure
 	}
-	switch {
-	case resp.StatusCode == http.StatusOK:
+	if resp.StatusCode == http.StatusOK {
 		return respBytes, 0, false, nil
-	case resp.StatusCode == http.StatusUnauthorized:
-		o.lo.Error("unauthorized from AI provider (401)", "base_url", o.cfg.BaseURL, "response", string(respBytes))
-		return nil, 0, false, ErrInvalidAPIKey
-	case resp.StatusCode == http.StatusTooManyRequests:
-		o.lo.Error("rate limited by AI provider (429)", "response", string(respBytes))
-		return nil, parseRetryAfter(resp.Header.Get("Retry-After")), true, fmt.Errorf("%w: status %d: %s", ErrRateLimited, resp.StatusCode, string(respBytes))
-	case resp.StatusCode >= 500:
-		o.lo.Error("server error from AI provider", "status", resp.StatusCode, "response", string(respBytes))
-		return nil, 0, true, fmt.Errorf("%w: status %d: %s", ErrProviderUnavailable, resp.StatusCode, string(respBytes))
-	default:
-		o.lo.Error("non-ok response from AI provider", "status", resp.StatusCode, "response", string(respBytes))
-		return respBytes, 0, false, fmt.Errorf("provider API error: status %d: %s", resp.StatusCode, string(respBytes))
 	}
+
+	failure := &providerFailure{category: providerUnknown}
+	// Only real HTTP status numbers are eligible for diagnostic output.
+	if resp.StatusCode >= 100 && resp.StatusCode <= 599 {
+		failure.status = resp.StatusCode
+	}
+	retryable := false
+	var retryAfter time.Duration
+	switch {
+	case resp.StatusCode == http.StatusBadRequest:
+		failure.category = providerInvalidRequest
+	case resp.StatusCode == http.StatusUnauthorized:
+		failure.category = providerAuthentication
+	case resp.StatusCode == http.StatusForbidden:
+		failure.category = providerPermission
+	case resp.StatusCode == http.StatusTooManyRequests:
+		failure.category = providerRateLimit
+		retryAfter = parseRetryAfter(resp.Header.Get("Retry-After"))
+		retryable = true
+	case resp.StatusCode >= 500:
+		failure.category = providerUnavailable
+		failure.unavailable = true
+		retryable = true
+	}
+	fields := append(providerErrorFields(failure), "retryable", retryable)
+	o.lo.Error("AI provider returned a non-success status", fields...)
+	// The existing parameter adaptation needs structured error bytes internally.
+	// As before, only statuses outside 401/429/5xx are eligible for adaptation.
+	if resp.StatusCode == http.StatusUnauthorized || retryable {
+		respBytes = nil
+	}
+	return respBytes, retryAfter, retryable, failure
 }
 
 func backoffDelay(attempt int) time.Duration {
