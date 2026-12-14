@@ -58,9 +58,12 @@ jobs:
     - name: Test CI helpers with synthetic inputs
       run: |
         python3 -m unittest discover -s .github/scripts -p test_frontend_preflight.py
+        python3 -m unittest discover -s .github/scripts -p test_runtime_ci.py
         node .github/scripts/test-frontend-reports.mjs
     - name: Verify mandatory quality runner prerequisites
       run: python3 .github/scripts/frontend-runner-preflight.py quality --install-missing
+    - name: ShellCheck isolated runtime harness
+      run: shellcheck .github/scripts/cypress-runtime.sh
     - name: Validate frontend workflow semantics with pinned actionlint
       run: |
         tool_dir="$(mktemp -d "$RUNNER_TEMP/pixeldesk-actionlint.XXXXXX")"

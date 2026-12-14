@@ -26,6 +26,8 @@ class PreflightContracts(unittest.TestCase):
             self.fail("No native libraries belong to the quality preflight")
         self.assertEqual(preflight.collect("quality", which=lambda _: "/synthetic/tool",
                                           find=forbidden, load=forbidden), [])
+        self.assertEqual(preflight.QUALITY_TOOLS["shellcheck"], "shellcheck")
+        self.assertNotIn("shellcheck", preflight.RUNTIME_TOOLS)
 
     def test_all_missing_runtime_requirements_are_collected(self):
         problems = preflight.collect("runtime", which=lambda _: None, find=lambda _: None)

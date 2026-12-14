@@ -28,7 +28,7 @@ RUNTIME_TOOLS = {
     "Xvfb": "xvfb", "xauth": "xauth", "ldd": "libc-bin",
 }
 QUALITY_TOOLS = {"tar": "tar", "gzip": "gzip", "sha256sum": "coreutils",
-                 "mktemp": "coreutils", "rm": "coreutils"}
+                 "mktemp": "coreutils", "rm": "coreutils", "shellcheck": "shellcheck"}
 # Runtime equivalents of Cypress's documented Ubuntu >=24.04 prerequisites.
 # Loading GTK/NSS also checks their mandatory transitive libraries (ATK/Pango/etc.).
 CYPRESS_LIBRARIES = {
