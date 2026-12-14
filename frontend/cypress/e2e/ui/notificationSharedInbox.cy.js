@@ -16,7 +16,67 @@ describe('Shared notification and internal mailbox', () => {
   ]
   const settingsPath = '/api/v1/settings/notifications/email'
   let smtpBefore, publicInbox, privateInbox, ownerID, createdTeamID, fixtureStamp
-  let settingsChanged
+  let settingsChanged, ownerBefore
+  const ownerEmail = 'notification-fixture-owner@cypress.test'
+  const ownerFields = [
+    'id',
+    'email',
+    'first_name',
+    'last_name',
+    'enabled',
+    'type',
+    'roles',
+    'permissions'
+  ]
+  const rememberOwner = (owner) => {
+    expect(owner.id, 'active synthetic owner ID').to.be.a('number').and.be.greaterThan(0)
+    expect(owner.type).to.eq('agent')
+    expect(owner.enabled).to.eq(true)
+    expect(owner.deleted_at).not.to.be.ok
+    expect(owner.roles).to.include('Agent')
+    ownerID = owner.id
+    ownerBefore = Cypress._.pick(owner, ownerFields)
+  }
+  const resolveOwner = () =>
+    cy.api('GET', '/api/v1/agents').then(({ body }) => {
+      const agents = body.data.results || body.data
+      expect(agents).to.be.an('array')
+      // Prefer a stable fixture from this spec or the known CreateConversation CI fixture.
+      // Never borrow arbitrary users, and never update/delete a borrowed employee.
+      const dedicated = agents.find((agent) => agent.email === ownerEmail)
+      if (dedicated) {
+        expect(dedicated.first_name).to.eq('Synthetic')
+        expect(dedicated.last_name).to.eq('Mailbox owner')
+        return cy
+          .api('GET', `/api/v1/agents/${dedicated.id}`)
+          .then(({ body }) => rememberOwner(body.data))
+      }
+      const existing = agents.find(
+        (agent) =>
+          agent.type === 'agent' &&
+          agent.enabled === true &&
+          !agent.deleted_at &&
+          agent.first_name === 'CreateConv' &&
+          /^createconv\.agent\.[0-9]+@example\.com$/.test(agent.email)
+      )
+      if (existing) {
+        return cy
+          .api('GET', `/api/v1/agents/${existing.id}`)
+          .then(({ body }) => rememberOwner(body.data))
+      }
+      // Running this spec/test alone needs no predecessor. Keep one stable active
+      // owner until the disposable DB is removed: soft-deleted inboxes retain owners.
+      return cy
+        .api('POST', '/api/v1/agents', {
+          first_name: 'Synthetic',
+          last_name: 'Mailbox owner',
+          email: ownerEmail,
+          roles: ['Agent'],
+          enabled: true,
+          send_welcome_email: false
+        })
+        .then(({ body }) => rememberOwner(body.data))
+    })
   const selectSharedInbox = () => {
     cy.intercept('GET', `**${settingsPath}`).as('notificationSettings')
     cy.intercept('PUT', `**${settingsPath}`).as('saveSharedMailbox')
@@ -36,7 +96,7 @@ describe('Shared notification and internal mailbox', () => {
     cy.viewport(1280, 850)
     cy.login()
     publicInbox = privateInbox = smtpBefore = undefined
-    ownerID = createdTeamID = undefined
+    ownerID = createdTeamID = ownerBefore = undefined
     settingsChanged = false
     fixtureStamp = `${Date.now()}-${Cypress._.uniqueId()}`
     cy.api('GET', settingsPath, undefined, { log: false }).then(({ body }) => {
@@ -50,18 +110,7 @@ describe('Shared notification and internal mailbox', () => {
         ).to.eq('')
       }
     })
-    cy.api('POST', '/api/v1/agents', {
-      first_name: 'Synthetic',
-      last_name: 'Mailbox owner',
-      email: `notification-owner-${fixtureStamp}@example.test`,
-      roles: ['Agent'],
-      enabled: true,
-      send_welcome_email: false
-    })
-      .its('body.data.id')
-      .then((id) => {
-        ownerID = id
-      })
+    resolveOwner()
     const createInbox = (personal) =>
       cy
         .then(() =>
@@ -116,6 +165,22 @@ describe('Shared notification and internal mailbox', () => {
         .should('eq', 200)
     })
     cy.then(() => {
+      if (!smtpBefore) return
+      return cy.api('GET', settingsPath, undefined, { log: false }).then(({ body }) => {
+        for (const key of smtpKeys) {
+          expect(body.data[`notification.email.${key}`], `cleanup preserved ${key}`).to.eq(
+            smtpBefore[`notification.email.${key}`]
+          )
+        }
+        expect(body.data['notification.email.email_address']).to.eq(
+          smtpBefore['notification.email.email_address']
+        )
+        expect(body.data['notification.email.inbox_uuid'] ?? '').to.eq(
+          smtpBefore['notification.email.inbox_uuid'] ?? ''
+        )
+      })
+    })
+    cy.then(() => {
       if (createdTeamID) return cy.api('DELETE', `/api/v1/teams/${createdTeamID}`)
     })
     cy.then(() => {
@@ -125,7 +190,13 @@ describe('Shared notification and internal mailbox', () => {
       if (publicInbox) return cy.api('DELETE', `/api/v1/inboxes/${publicInbox.id}`)
     })
     cy.then(() => {
-      if (ownerID) return cy.api('DELETE', `/api/v1/agents/${ownerID}`)
+      if (!ownerBefore) return
+      return cy.api('GET', `/api/v1/agents/${ownerID}`).then(({ body }) => {
+        expect(
+          Cypress._.pick(body.data, ownerFields),
+          'fixture owner remains active and unchanged'
+        ).to.deep.eq(ownerBefore)
+      })
     })
   })
 

@@ -10,7 +10,7 @@ const chatIntroduction = `Ask Cypress ${stamp} anything.`
 const trustedDomain = `cypress-${stamp}.test`
 const editedBrandName = `Cypress Brand ${stamp} edited`
 const homeAppTitle = `Cypress Announcement ${stamp}`
-const coverUrl = 'https://cypress.test/cover.png'
+const coverUrl = new URL('/__cypress__/synthetic-cover.png', Cypress.config('baseUrl')).href
 const announcementUrl = 'https://cypress.test/announcement'
 const editedHomeAppTitle = `Cypress Announcement ${stamp} edited`
 const secret = `${stamp}`.padEnd(32, 'c').slice(0, 32)
@@ -165,7 +165,12 @@ describe('Live chat inbox form', () => {
     openTab('Appearance')
     cy.contains('button', 'Add announcement').click()
     cy.get('input[placeholder="Title"]').type(homeAppTitle)
-    cy.get('input[placeholder="Cover image URL"]').type(coverUrl)
+    // Paste-equivalent input: publish the complete loopback URL to Vue in one event.
+    // Per-character typing would make the reactive preview request partial origins.
+    cy.get('input[placeholder="Cover image URL"]').invoke('val', coverUrl)
+    cy.get('input[placeholder="Cover image URL"]').trigger('input')
+    cy.get('input[placeholder="Cover image URL"]').trigger('change')
+    cy.get('input[placeholder="Cover image URL"]').should('have.value', coverUrl)
     cy.get('input[placeholder="Link URL"]').type(announcementUrl)
     cy.get('button[type="submit"]').click()
     cy.wait('@updateInbox').then(({ request, response }) => {
