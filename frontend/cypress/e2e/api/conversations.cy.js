@@ -9,6 +9,25 @@ describe('API: conversations', () => {
   let teamId
   let agentId
   let uuid
+  const systemTag = '🏢Intern'
+  const createConversation = () =>
+    cy.api('POST', '/api/v1/conversations', {
+      inbox_id: inboxId,
+      contact_email: contactEmail,
+      first_name: 'Api',
+      last_name: 'Contact',
+      subject,
+      content: '<p>first message</p>',
+      initiator: 'contact'
+    })
+  const seedTags = (tags) =>
+    cy
+      .api('POST', `/api/v1/conversations/${uuid}/tags`, {
+        tags: [systemTag, ...tags],
+        action: 'set_tags'
+      })
+      .its('status')
+      .should('eq', 200)
 
   const emailInbox = (name, enabled) => ({
     name,
@@ -19,18 +38,20 @@ describe('API: conversations', () => {
       auth_type: 'password',
       from: `Api Conv ${stamp} <api.conv.${stamp}@example.com>`,
       // Dummy host: nothing in this spec sends mail, contact-initiated messages are stored only.
-      smtp: [{
-        host: '127.0.0.1',
-        port: Number(Cypress.env('SMTP_PORT') || 1025),
-        username: '',
-        password: '',
-        auth_protocol: 'none',
-        tls_type: 'none',
-        max_conns: 2,
-        max_msg_retries: 1,
-        idle_timeout: '5s',
-        pool_wait_timeout: '5s'
-      }],
+      smtp: [
+        {
+          host: '127.0.0.1',
+          port: Number(Cypress.env('SMTP_PORT') || 1025),
+          username: '',
+          password: '',
+          auth_protocol: 'none',
+          tls_type: 'none',
+          max_conns: 2,
+          max_msg_retries: 1,
+          idle_timeout: '5s',
+          pool_wait_timeout: '5s'
+        }
+      ],
       imap: []
     }
   })
@@ -52,22 +73,42 @@ describe('API: conversations', () => {
       conversation_assignment_type: 'Round robin',
       timezone: 'UTC',
       max_auto_assigned_conversations: 0
-    }).its('body.data.id').then((id) => {
-      teamId = id
     })
-    cy.api('GET', '/api/v1/agents/me').its('body.data.id').then((id) => {
-      agentId = id
-    })
+      .its('body.data.id')
+      .then((id) => {
+        teamId = id
+      })
+    cy.api('GET', '/api/v1/agents/me')
+      .its('body.data.id')
+      .then((id) => {
+        agentId = id
+      })
     cy.api('POST', '/api/v1/tags', { name: tagA })
     cy.api('POST', '/api/v1/tags', { name: tagB })
   })
 
-  beforeEach(() => cy.login())
+  // Every case owns a classified conversation; failures cannot poison later mutations.
+  beforeEach(() => {
+    cy.login()
+    createConversation()
+      .its('body.data.uuid')
+      .then((value) => {
+        uuid = value
+      })
+  })
 
   it('rejects a create with no inbox_id', () => {
-    cy.api('POST', '/api/v1/conversations', {
-      contact_email: contactEmail, first_name: 'Api', content: 'hi', initiator: 'contact'
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/conversations',
+      {
+        contact_email: contactEmail,
+        first_name: 'Api',
+        content: 'hi',
+        initiator: 'contact'
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
       expect(body.message).to.match(/inbox_id/i)
@@ -75,9 +116,17 @@ describe('API: conversations', () => {
   })
 
   it('rejects a create with no content', () => {
-    cy.api('POST', '/api/v1/conversations', {
-      inbox_id: inboxId, contact_email: contactEmail, first_name: 'Api', initiator: 'contact'
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/conversations',
+      {
+        inbox_id: inboxId,
+        contact_email: contactEmail,
+        first_name: 'Api',
+        initiator: 'contact'
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
       expect(body.message).to.match(/content/i)
@@ -85,9 +134,17 @@ describe('API: conversations', () => {
   })
 
   it('rejects a create with no contact email', () => {
-    cy.api('POST', '/api/v1/conversations', {
-      inbox_id: inboxId, first_name: 'Api', content: 'hi', initiator: 'contact'
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/conversations',
+      {
+        inbox_id: inboxId,
+        first_name: 'Api',
+        content: 'hi',
+        initiator: 'contact'
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
       expect(body.message).to.match(/contact_email/i)
@@ -95,9 +152,17 @@ describe('API: conversations', () => {
   })
 
   it('rejects a create with no first name', () => {
-    cy.api('POST', '/api/v1/conversations', {
-      inbox_id: inboxId, contact_email: contactEmail, content: 'hi', initiator: 'contact'
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/conversations',
+      {
+        inbox_id: inboxId,
+        contact_email: contactEmail,
+        content: 'hi',
+        initiator: 'contact'
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
       expect(body.message).to.match(/first_name/i)
@@ -105,36 +170,72 @@ describe('API: conversations', () => {
   })
 
   it('rejects a create with a malformed email', () => {
-    cy.api('POST', '/api/v1/conversations', {
-      inbox_id: inboxId, contact_email: 'not-an-email', first_name: 'Api', content: 'hi', initiator: 'contact'
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/conversations',
+      {
+        inbox_id: inboxId,
+        contact_email: 'not-an-email',
+        first_name: 'Api',
+        content: 'hi',
+        initiator: 'contact'
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('rejects a create with an unknown initiator', () => {
-    cy.api('POST', '/api/v1/conversations', {
-      inbox_id: inboxId, contact_email: contactEmail, first_name: 'Api', content: 'hi', initiator: 'robot'
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/conversations',
+      {
+        inbox_id: inboxId,
+        contact_email: contactEmail,
+        first_name: 'Api',
+        content: 'hi',
+        initiator: 'robot'
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('rejects a create on an inbox that does not exist', () => {
-    cy.api('POST', '/api/v1/conversations', {
-      inbox_id: 99999999, contact_email: contactEmail, first_name: 'Api', content: 'hi', initiator: 'contact'
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/conversations',
+      {
+        inbox_id: 99999999,
+        contact_email: contactEmail,
+        first_name: 'Api',
+        content: 'hi',
+        initiator: 'contact'
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('rejects a create on a disabled inbox', () => {
-    cy.api('POST', '/api/v1/conversations', {
-      inbox_id: disabledInboxId, contact_email: contactEmail, first_name: 'Api', content: 'hi', initiator: 'contact'
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/conversations',
+      {
+        inbox_id: disabledInboxId,
+        contact_email: contactEmail,
+        first_name: 'Api',
+        content: 'hi',
+        initiator: 'contact'
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
@@ -163,7 +264,7 @@ describe('API: conversations', () => {
       expect(body.data.priority).to.eq(null)
       expect(body.data.assigned_user_id).to.eq(null)
       expect(body.data.assigned_team_id).to.eq(null)
-      expect(body.data.tags).to.deep.eq([])
+      expect(body.data.tags).to.deep.eq([systemTag])
       expect(body.data.contact.email).to.eq(contactEmail)
       expect(body.data.contact.first_name).to.eq('Api')
       expect(body.data.contact.last_name).to.eq('Contact')
@@ -184,35 +285,52 @@ describe('API: conversations', () => {
     cy.api('GET', '/api/v1/conversations/all?page=1&page_size=50').then(({ status, body }) => {
       expect(status).to.eq(200)
       const rows = body.data.results || body.data
-      expect(rows.some((c) => c.uuid === uuid), 'created conversation in list').to.be.true
+      expect(
+        rows.some((c) => c.uuid === uuid),
+        'created conversation in list'
+      ).to.be.true
     })
   })
 
   it('reuses the contact for a second conversation with the same email', () => {
-    cy.api('GET', `/api/v1/conversations/${uuid}`).its('body.data.contact_id').then((contactId) => {
-      cy.api('POST', '/api/v1/conversations', {
-        inbox_id: inboxId,
-        contact_email: contactEmail,
-        first_name: 'Api',
-        content: '<p>second</p>',
-        initiator: 'contact'
-      }).its('body.data.contact_id').should('eq', contactId)
-    })
+    cy.api('GET', `/api/v1/conversations/${uuid}`)
+      .its('body.data.contact_id')
+      .then((contactId) => {
+        cy.api('POST', '/api/v1/conversations', {
+          inbox_id: inboxId,
+          contact_email: contactEmail,
+          first_name: 'Api',
+          content: '<p>second</p>',
+          initiator: 'contact'
+        })
+          .its('body.data.contact_id')
+          .should('eq', contactId)
+      })
   })
 
   it('rejects a status change with an empty status', () => {
-    cy.api('PUT', `/api/v1/conversations/${uuid}/status`, { status: '' }, {
-      failOnStatusCode: false
-    }).then(({ status, body }) => {
+    cy.api(
+      'PUT',
+      `/api/v1/conversations/${uuid}/status`,
+      { status: '' },
+      {
+        failOnStatusCode: false
+      }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('rejects snoozing without snoozed_until', () => {
-    cy.api('PUT', `/api/v1/conversations/${uuid}/status`, { status: 'Snoozed' }, {
-      failOnStatusCode: false
-    }).then(({ status, body }) => {
+    cy.api(
+      'PUT',
+      `/api/v1/conversations/${uuid}/status`,
+      { status: 'Snoozed' },
+      {
+        failOnStatusCode: false
+      }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
       expect(body.message).to.match(/snoozed_until/i)
@@ -220,9 +338,15 @@ describe('API: conversations', () => {
   })
 
   it('rejects snoozing with a malformed duration', () => {
-    cy.api('PUT', `/api/v1/conversations/${uuid}/status`, {
-      status: 'Snoozed', snoozed_until: 'whenever'
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'PUT',
+      `/api/v1/conversations/${uuid}/status`,
+      {
+        status: 'Snoozed',
+        snoozed_until: 'whenever'
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
@@ -230,9 +354,14 @@ describe('API: conversations', () => {
 
   // Unknown status names hit the DB lookup and come back as a 500 GeneralException.
   it.skip('rejects a status change to an unknown status', () => {
-    cy.api('PUT', `/api/v1/conversations/${uuid}/status`, { status: 'NotAStatus' }, {
-      failOnStatusCode: false
-    }).then(({ status, body }) => {
+    cy.api(
+      'PUT',
+      `/api/v1/conversations/${uuid}/status`,
+      { status: 'NotAStatus' },
+      {
+        failOnStatusCode: false
+      }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
@@ -251,9 +380,14 @@ describe('API: conversations', () => {
   })
 
   it('rejects a priority change with an empty priority', () => {
-    cy.api('PUT', `/api/v1/conversations/${uuid}/priority`, { priority: '' }, {
-      failOnStatusCode: false
-    }).then(({ status, body }) => {
+    cy.api(
+      'PUT',
+      `/api/v1/conversations/${uuid}/priority`,
+      { priority: '' },
+      {
+        failOnStatusCode: false
+      }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
@@ -261,9 +395,14 @@ describe('API: conversations', () => {
 
   // An unknown priority name is accepted with a 200 and silently changes nothing.
   it.skip('rejects a priority change to an unknown priority', () => {
-    cy.api('PUT', `/api/v1/conversations/${uuid}/priority`, { priority: 'NotAPriority' }, {
-      failOnStatusCode: false
-    }).then(({ status, body }) => {
+    cy.api(
+      'PUT',
+      `/api/v1/conversations/${uuid}/priority`,
+      { priority: 'NotAPriority' },
+      {
+        failOnStatusCode: false
+      }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
@@ -274,9 +413,7 @@ describe('API: conversations', () => {
       .its('status')
       .should('eq', 200)
 
-    cy.api('GET', `/api/v1/conversations/${uuid}`)
-      .its('body.data.priority')
-      .should('eq', 'High')
+    cy.api('GET', `/api/v1/conversations/${uuid}`).its('body.data.priority').should('eq', 'High')
   })
 
   it('assigns the conversation to an agent', () => {
@@ -291,15 +428,26 @@ describe('API: conversations', () => {
 
   // Assigning an agent id that does not exist comes back as a 500 GeneralException.
   it.skip('rejects an agent assignee that does not exist', () => {
-    cy.api('PUT', `/api/v1/conversations/${uuid}/assignee/user`, { assignee_id: 99999999 }, {
-      failOnStatusCode: false
-    }).then(({ status, body }) => {
+    cy.api(
+      'PUT',
+      `/api/v1/conversations/${uuid}/assignee/user`,
+      { assignee_id: 99999999 },
+      {
+        failOnStatusCode: false
+      }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('removes the agent assignee', () => {
+    cy.api('PUT', `/api/v1/conversations/${uuid}/assignee/user`, { assignee_id: agentId })
+      .its('status')
+      .should('eq', 200)
+    cy.api('GET', `/api/v1/conversations/${uuid}`)
+      .its('body.data.assigned_user_id')
+      .should('eq', agentId)
     cy.api('PUT', `/api/v1/conversations/${uuid}/assignee/user/remove`, {})
       .its('status')
       .should('eq', 200)
@@ -310,9 +458,14 @@ describe('API: conversations', () => {
   })
 
   it('rejects a team assignee that does not exist', () => {
-    cy.api('PUT', `/api/v1/conversations/${uuid}/assignee/team`, { assignee_id: 99999999 }, {
-      failOnStatusCode: false
-    }).then(({ status, body }) => {
+    cy.api(
+      'PUT',
+      `/api/v1/conversations/${uuid}/assignee/team`,
+      { assignee_id: 99999999 },
+      {
+        failOnStatusCode: false
+      }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
@@ -329,6 +482,12 @@ describe('API: conversations', () => {
   })
 
   it('removes the team assignee', () => {
+    cy.api('PUT', `/api/v1/conversations/${uuid}/assignee/team`, { assignee_id: teamId })
+      .its('status')
+      .should('eq', 200)
+    cy.api('GET', `/api/v1/conversations/${uuid}`)
+      .its('body.data.assigned_team_id')
+      .should('eq', teamId)
     cy.api('PUT', `/api/v1/conversations/${uuid}/assignee/team/remove`, {})
       .its('status')
       .should('eq', 200)
@@ -339,52 +498,92 @@ describe('API: conversations', () => {
   })
 
   it('rejects a tag update with an unknown action', () => {
-    cy.api('POST', `/api/v1/conversations/${uuid}/tags`, { tags: [tagA], action: 'nope' }, {
-      failOnStatusCode: false
-    }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      `/api/v1/conversations/${uuid}/tags`,
+      { tags: [tagA], action: 'nope' },
+      {
+        failOnStatusCode: false
+      }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('sets tags', () => {
-    cy.api('POST', `/api/v1/conversations/${uuid}/tags`, { tags: [tagA, tagB], action: 'set_tags' })
+    seedTags([])
+    cy.api('POST', `/api/v1/conversations/${uuid}/tags`, {
+      tags: [systemTag, tagA, tagB],
+      action: 'set_tags'
+    })
       .its('status')
       .should('eq', 200)
 
     cy.api('GET', `/api/v1/conversations/${uuid}`)
       .its('body.data.tags')
-      .should('have.members', [tagA, tagB])
+      .should('have.members', [systemTag, tagA, tagB])
   })
 
   it('removes a tag', () => {
+    seedTags([tagA, tagB])
     cy.api('POST', `/api/v1/conversations/${uuid}/tags`, { tags: [tagA], action: 'remove_tags' })
       .its('status')
       .should('eq', 200)
 
     cy.api('GET', `/api/v1/conversations/${uuid}`)
       .its('body.data.tags')
-      .should('deep.eq', [tagB])
+      .should('have.members', [systemTag, tagB])
   })
 
   it('adds a tag back', () => {
+    seedTags([tagA, tagB])
+    cy.api('POST', `/api/v1/conversations/${uuid}/tags`, { tags: [tagA], action: 'remove_tags' })
+      .its('status')
+      .should('eq', 200)
+    cy.api('GET', `/api/v1/conversations/${uuid}`)
+      .its('body.data.tags')
+      .should('have.members', [systemTag, tagB])
     cy.api('POST', `/api/v1/conversations/${uuid}/tags`, { tags: [tagA], action: 'add_tags' })
       .its('status')
       .should('eq', 200)
 
     cy.api('GET', `/api/v1/conversations/${uuid}`)
       .its('body.data.tags')
-      .should('have.members', [tagA, tagB])
+      .should('have.members', [systemTag, tagA, tagB])
   })
 
-  it('clears tags with an empty set', () => {
-    cy.api('POST', `/api/v1/conversations/${uuid}/tags`, { tags: [], action: 'set_tags' })
+  it('clears all regular tags while retaining the system tag', () => {
+    seedTags([tagA, tagB])
+    cy.api('POST', `/api/v1/conversations/${uuid}/tags`, { tags: [systemTag], action: 'set_tags' })
       .its('status')
       .should('eq', 200)
 
     cy.api('GET', `/api/v1/conversations/${uuid}`)
       .its('body.data.tags')
-      .should('deep.eq', [])
+      .should('deep.eq', [systemTag])
+  })
+
+  it('rejects removing the system tag without changing any tags', () => {
+    seedTags([tagA, tagB])
+    for (const action of ['set_tags', 'remove_tags']) {
+      cy.api(
+        'POST',
+        `/api/v1/conversations/${uuid}/tags`,
+        {
+          action,
+          tags: action === 'set_tags' ? [] : [systemTag]
+        },
+        { failOnStatusCode: false }
+      ).then(({ status, body }) => {
+        expect(status).to.eq(400)
+        expect(body.error_type).to.eq('InputException')
+        expect(body.message).to.eq('System tags cannot be removed.')
+      })
+      cy.api('GET', `/api/v1/conversations/${uuid}`)
+        .its('body.data.tags')
+        .should('have.members', [systemTag, tagA, tagB])
+    }
   })
 
   it('404s on a conversation that does not exist', () => {
@@ -398,10 +597,11 @@ describe('API: conversations', () => {
 
   // A uuid that is not a uuid reaches the query and comes back as a 500 GeneralException.
   it.skip('rejects a malformed conversation uuid', () => {
-    cy.api('GET', '/api/v1/conversations/not-a-uuid', null, { failOnStatusCode: false })
-      .then(({ status, body }) => {
+    cy.api('GET', '/api/v1/conversations/not-a-uuid', null, { failOnStatusCode: false }).then(
+      ({ status, body }) => {
         expect(status).to.eq(400)
         expect(body.error_type).to.eq('InputException')
-      })
+      }
+    )
   })
 })

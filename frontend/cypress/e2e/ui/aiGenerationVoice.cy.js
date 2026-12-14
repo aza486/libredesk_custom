@@ -121,8 +121,13 @@ describe('AI generation and shared voice input', () => {
     if (Cypress.currentTest.title.includes('small fullscreen')) {
       cy.get('button:has(svg.lucide-pencil)').should('be.visible').click()
     }
-    cy.get('.tiptap.ProseMirror').first().clear()
-    cy.get('.tiptap.ProseMirror').first().type(draft)
+    // Only the active composer is editable; history and AI previews are read-only.
+    const composer = '.editor-wrapper .tiptap.ProseMirror[contenteditable="true"]:visible'
+    cy.get(composer).should('have.length', 1).should('be.visible')
+    cy.get(composer).type('{selectall}{backspace}')
+    cy.get(composer).should('have.text', '')
+    cy.get(composer).type(draft)
+    cy.get(composer).should('have.text', draft)
   })
   after(() => {
     cy.login()

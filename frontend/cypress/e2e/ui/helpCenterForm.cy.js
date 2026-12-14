@@ -135,9 +135,15 @@ describe('Help center forms', () => {
 
     cy.visit(`${listPath}/${helpCenterId}/tree`)
     cy.contains('button.tree-node-title', collectionName).click()
-    sheet().find('input[name="name"]').clear().type(renamedCollection)
+    sheet().find('fieldset').should('have.attr', 'aria-busy', 'false')
+    sheet().find('input[name="name"]').should('have.value', collectionName).clear()
+    sheet().find('input[name="name"]').should('have.value', '').type(renamedCollection)
+    sheet().find('input[name="name"]').should('have.value', renamedCollection)
     sheet().contains('button', 'Update').click()
-    cy.wait('@updateCollection').its('response.statusCode').should('eq', 200)
+    cy.wait('@updateCollection').then(({ request, response }) => {
+      expect(request.body.name).to.eq(renamedCollection)
+      expect(response.statusCode).to.eq(200)
+    })
 
     cy.visit(`${listPath}/${helpCenterId}/tree`)
     cy.contains('button.tree-node-title', renamedCollection).click()

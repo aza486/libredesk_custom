@@ -1,7 +1,11 @@
 <template>
   <Sheet :open="isOpen" @update:open="$emit('update:open', $event)">
     <SheetContent class="!max-w-[60vw] sm:!max-w-[60vw] h-full p-0 flex flex-col">
-      <div class="flex-1 flex flex-col min-h-0">
+      <fieldset
+        :disabled="isInitializing"
+        :aria-busy="isInitializing"
+        class="flex-1 flex flex-col min-h-0 min-w-0"
+      >
         <div class="flex items-center justify-between p-6 border-b bg-card/50">
           <div>
             <SheetTitle>
@@ -170,7 +174,7 @@
             </div>
           </div>
         </div>
-      </div>
+      </fieldset>
     </SheetContent>
   </Sheet>
 </template>
@@ -251,6 +255,7 @@ const emitter = useEmitter()
 const MAX_DEPTH = 3
 
 const availableParents = ref([])
+const isInitializing = ref(false)
 const nameInput = ref(null)
 const descriptionInput = ref(null)
 
@@ -294,22 +299,10 @@ watch(localeParents, (parents) => {
   }
 })
 
-watch(
-  () => [props.collection, props.parentId, props.isOpen],
-  async () => {
-    if (!props.isOpen) return
-    await fetchAvailableParents()
-    form.resetForm({ values: toFormValues() })
-    await nextTick()
-    if (form.values.description) descriptionInput.value?.$el?.focus()
-    else nameInput.value?.$el?.focus()
-  },
-  { immediate: true }
-)
-
-const fetchAvailableParents = async () => {
+const fetchAvailableParents = async (isCurrent) => {
   try {
     const { data } = await api.getCollections(props.helpCenterId)
+    if (!isCurrent()) return
     const collections = data.data || []
     // Exclude the collection itself and every descendant, since re-parenting into
     // its own subtree would form a cycle.
@@ -353,6 +346,7 @@ const fetchAvailableParents = async () => {
         !excluded.has(collection.id) && depthOf(collection) + subtreeHeight <= MAX_DEPTH
     )
   } catch (error) {
+    if (!isCurrent()) return
     emitter.emit(EMITTER_EVENTS.SHOW_TOAST, {
       variant: 'destructive',
       description: handleHTTPError(error).message
@@ -360,7 +354,36 @@ const fetchAvailableParents = async () => {
   }
 }
 
-const onSubmit = form.handleSubmit(async (values) => {
+// Keep controls unavailable until resetForm and its DOM update have completed.
+// A closed/replaced sheet must never apply a stale fetch result or steal focus.
+watch(
+  () => [props.collection, props.parentId, props.helpCenterId, props.isOpen],
+  async (_value, _previous, onCleanup) => {
+    let current = true
+    onCleanup(() => {
+      current = false
+    })
+    isInitializing.value = props.isOpen
+    if (!props.isOpen) return
+    await fetchAvailableParents(() => current)
+    if (!current) return
+    form.resetForm({ values: toFormValues() })
+    await nextTick()
+    if (!current) return
+    isInitializing.value = false
+    await nextTick()
+    if (!current) return
+    if (form.values.description) descriptionInput.value?.$el?.focus()
+    else nameInput.value?.$el?.focus()
+  },
+  { immediate: true }
+)
+
+const submitInitializedForm = form.handleSubmit(async (values) => {
   props.submitForm({ ...values, parent_id: values.parent_id ? values.parent_id : null })
 })
+const onSubmit = (...args) => {
+  if (isInitializing.value) return
+  return submitInitializedForm(...args)
+}
 </script>
