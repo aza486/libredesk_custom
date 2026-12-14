@@ -1,0 +1,148 @@
+name: CI infrastructure smoke
+'on':
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/cicd-modernization
+    paths:
+      - '.github/workflows/ci-infrastructure.yml'
+      - '.github/scripts/**'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  GOTOOLCHAIN: local
+  GOFLAGS: -mod=readonly -p=2
+  GOMAXPROCS: '2'
+  NODE_OPTIONS: --max-old-space-size=2048
+jobs:
+  infrastructure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+    - name: Initialize temporary tool and Cypress paths
+      id: paths
+      run: |
+        echo "GOBIN=$RUNNER_TEMP/pixeldesk-tools" >> "$GITHUB_ENV"
+        echo "CYPRESS_CACHE_FOLDER=$RUNNER_TEMP/cypress-cache" >> "$GITHUB_ENV"
+    - name: Checkout only the development source
+      id: checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - name: Install exact project pnpm
+      id: pnpm
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      with:
+        package_json_file: frontend/package.json
+        run_install: false
+    - name: Install exact project Node
+      id: node
+      if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version-file: .node-version
+        package-manager-cache: false
+        check-latest: false
+    - name: Install exact project Go
+      id: go
+      if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+      uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      with:
+        go-version-file: go.mod
+        check-latest: false
+        cache: false
+    - name: Verify exact Node and pnpm versions
+      id: node-contract
+      if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+      run: node .github/scripts/check-frontend-toolchain.mjs
+    - name: Verify exact Go platform and version
+      id: go-contract
+      if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+      run: |
+        test "$(go env GOVERSION)" = "go$(awk '$1 == "go" { print $2 }' go.mod)"
+        test "$(go env GOOS)/$(go env GOARCH)" = linux/amd64
+    - name: Test infrastructure helpers with synthetic inputs
+      id: helpers
+      if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+      run: |
+        python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+    - name: Test synthetic protocol peer without a network listener
+      id: protocol-tests
+      if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+      run: go test .github/scripts/infra-http.go .github/scripts/infra-http_test.go
+    - name: Provision and recheck quality runner prerequisites
+      id: quality-prerequisites
+      if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+      run: python3 .github/scripts/frontend-runner-preflight.py quality --install-missing
+    - name: Provision and recheck runtime libraries and official APT sources
+      id: runtime-prerequisites
+      if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+      run: python3 .github/scripts/frontend-runner-preflight.py runtime --install-missing --verify-apt
+    - name: ShellCheck and Bash syntax
+      id: shell
+      if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+      run: |
+        status=0
+        shellcheck -x .github/scripts/cypress-runtime.sh .github/scripts/infra-smoke.sh || status=1
+        bash -n .github/scripts/cypress-runtime.sh || status=1
+        bash -n .github/scripts/infra-smoke.sh || status=1
+        exit "$status"
+    - name: Validate workflow semantics with verified actionlint
+      id: actionlint
+      if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+      run: |
+        tool_dir="$(mktemp -d "$RUNNER_TEMP/pixeldesk-actionlint.XXXXXX")"
+        trap 'rm -rf -- "$tool_dir"' EXIT
+        curl --proto '=https' --tlsv1.2 --connect-timeout 10 --max-time 60 -fsSL \
+          https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz \
+          -o "$tool_dir/actionlint.tar.gz"
+        printf '%s  %s\n' '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8' "$tool_dir/actionlint.tar.gz" | sha256sum --check --status
+        tar --extract --gzip --no-same-owner --file "$tool_dir/actionlint.tar.gz" --directory "$tool_dir" actionlint
+        "$tool_dir/actionlint" .github/workflows/frontend-ci.yml .github/workflows/ci-infrastructure.yml
+    - name: Install frozen dependencies and the locked Cypress binary
+      id: dependencies
+      if: ${{ !cancelled() && steps.pnpm.outcome == 'success' && steps.node.outcome == 'success' }}
+      working-directory: frontend
+      run: pnpm install --frozen-lockfile
+    - name: Verify installed Cypress version and native linkage
+      id: linkage
+      if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+      run: |
+        version="$(node -p "require('./frontend/node_modules/cypress/package.json').version")"
+        [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+        printf 'Locked Cypress version: %s\n' "$version"
+        python3 .github/scripts/frontend-runner-preflight.py runtime --cypress-binary "$CYPRESS_CACHE_FOLDER/$version/Cypress/Cypress"
+        cd frontend
+        pnpm exec cypress verify
+    - name: Exercise isolated services, transport, Electron and cleanup
+      id: services
+      if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+      timeout-minutes: 15
+      run: bash .github/scripts/infra-smoke.sh
+    - name: Verify dependency manifests remain unchanged
+      id: manifests
+      if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+      run: git diff --exit-code -- .node-version go.mod go.sum frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml
+    - name: Summarize every mandatory infrastructure stage
+      if: ${{ always() }}
+      env:
+        STEP_RESULTS: ${{ toJSON(steps) }}
+      run: |
+        python3 - <<'PYCODE'
+        import json, os
+        results = json.loads(os.environ['STEP_RESULTS'])
+        failed = [name for name, result in results.items() if result['outcome'] != 'success']
+        with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+            summary.write('\n## Mandatory stages\n\n| Stage | Outcome |\n| --- | --- |\n')
+            for name, result in results.items():
+                summary.write('| ' + name + ' | ' + result['outcome'] + ' |\n')
+        if failed:
+            raise SystemExit('Mandatory infrastructure stage failed or did not run')
+        PYCODE

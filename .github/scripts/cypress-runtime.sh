@@ -25,6 +25,7 @@ runtime_error() {
 }
 
 probe_services() {
+  local redis_reply
   # Independent commands: a failed PostgreSQL probe never hides Redis/MailHog.
   health[postgres]=unavailable
   health[redis]=unavailable
@@ -32,7 +33,7 @@ probe_services() {
   health[mailhog-direct]=unavailable
   health[mailhog-loopback]=unavailable
   if timeout 3s docker exec "${identity}-db" pg_isready -U libredesk -d libredesk > /dev/null 2>&1; then health[postgres]=ready; fi
-  if timeout 3s docker exec "${identity}-redis" redis-cli ping 2>/dev/null | grep -qx PONG; then health[redis]=ready; fi
+  if redis_reply="$(timeout 3s docker exec "${identity}-redis" redis-cli ping 2>/dev/null)" && [[ "$redis_reply" == PONG ]]; then health[redis]=ready; fi
   if [[ "$(timeout 3s docker inspect -f '{{.State.Running}}' "${identity}-mailhog" 2>/dev/null || true)" == true ]]; then health[mailhog-process]=ready; fi
   if [[ -n "$mail_ip" ]] && curl -4 --noproxy '*' --connect-timeout 1 --max-time 2 -fsS "http://${mail_ip}:8025/api/v2/messages" > /dev/null 2>&1; then health[mailhog-direct]=ready; fi
   if curl -4 --noproxy '*' --connect-timeout 1 --max-time 2 -fsS http://127.0.0.1:8025/api/v2/messages > /dev/null 2>&1; then health[mailhog-loopback]=ready; fi
@@ -62,7 +63,7 @@ wait_services() {
 start_endpoint() {
   local role="$1" metadata mode address port pid attempt
   runtime_phase "ports-${role}"
-  metadata="$(python3 "$helper" endpoint "$identity" "$role")"
+  metadata="$(python3 "$helper" endpoint "$identity" "$role")" || return
   read -r mode address <<< "$metadata"
   if [[ "$role" == mailhog ]]; then mail_ip="$address"; else app_ip="$address"; fi
   printf 'Runtime endpoint: role=%s mode=%s\n' "$role" "$mode"
@@ -139,8 +140,63 @@ runtime_exit() {
     printf 'Runtime cleanup: scoped resource removal failed.\n' >&2
     if (( status == 0 )); then status=1; fi
   fi
+  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    printf '\nRuntime cleanup: failed=%s; final exit=%s\n' "$cleanup_failed" "$status" >> "$GITHUB_STEP_SUMMARY"
+  fi
   printf 'Runtime finished: exit=%s\n' "$status"
   exit "$status"
+}
+
+runtime_initialize() {
+  python3 "$helper" guard || return
+  test "$PWD" = "$GITHUB_WORKSPACE" || return
+  identity="pixeldesk-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+  network="${identity}-net"
+  runtime="$(mktemp -d "$RUNNER_TEMP/pixeldesk-runtime.XXXXXX")" || return
+  created=()
+  network_created=false
+  umask 077
+  runtime_image="$(awk '$1 == "FROM" { print $2; exit }' Dockerfile)" || return
+  [[ "$runtime_image" =~ ^alpine:[0-9]+\.[0-9]+\.[0-9]+$ ]]
+}
+
+runtime_pull_image() {
+  local image="$1"
+  case "$image" in
+    pgvector/pgvector:0.8.7-pg17-bookworm|redis:7-alpine|mailhog/mailhog:v1.0.1|"$runtime_image") ;;
+    *) return 1 ;;
+  esac
+  printf 'Runtime image pull: %s\n' "$image"
+  timeout 180s docker pull "$image" > "$runtime/image-pull.log" 2>&1
+}
+
+runtime_create_network() {
+  runtime_phase network-create
+  network_created=true  # Also clean a resource created before an interrupted CLI reply.
+  docker network create --driver bridge --internal --label pixeldesk.ci="$identity" "$network" > /dev/null 2> "$runtime/docker-error.log" || return
+  test "$(docker network inspect -f '{{.Internal}}' "$network")" = true
+}
+
+runtime_start_service() {
+  local role="$1"
+  case "$role" in
+    db)
+      runtime_phase postgres-start
+      created+=(db)
+      docker run -d --name "${identity}-db" --network "$network" --network-alias db --label pixeldesk.ci="$identity" \
+        -e POSTGRES_USER=libredesk -e POSTGRES_PASSWORD=synthetic-ci-only -e POSTGRES_DB=libredesk \
+        pgvector/pgvector:0.8.7-pg17-bookworm > /dev/null 2> "$runtime/docker-error.log" ;;
+    redis)
+      runtime_phase redis-start
+      created+=(redis)
+      docker run -d --name "${identity}-redis" --network "$network" --network-alias redis --label pixeldesk.ci="$identity" redis:7-alpine > /dev/null 2> "$runtime/docker-error.log" ;;
+    mailhog)
+      runtime_phase mailhog-start
+      created+=(mailhog)
+      docker run -d --name "${identity}-mailhog" --network "$network" --network-alias mailhog --label pixeldesk.ci="$identity" \
+        -p 127.0.0.1:8025:8025 mailhog/mailhog:v1.0.1 > /dev/null 2> "$runtime/docker-error.log" ;;
+    *) return 1 ;;
+  esac
 }
 
 runtime_main() {
@@ -160,40 +216,17 @@ runtime_main() {
   test "${CYPRESS_SMTP_PORT:-}" = 1025
   test "$CYPRESS_SYSTEM_PASSWORD" = "$LIBREDESK_SYSTEM_USER_PASSWORD"
   test -x ./libredesk
-  python3 "$helper" guard
-
-  identity="pixeldesk-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-  network="${identity}-net"
-  runtime="$(mktemp -d "$RUNNER_TEMP/pixeldesk-runtime.XXXXXX")"
-  created=()
-  network_created=false
-  umask 077
+  runtime_initialize
 
   # Pull before isolation; application and service containers never get an egress network.
   runtime_phase image-pulls
-  runtime_image="$(awk '$1 == "FROM" { print $2; exit }' Dockerfile)"
-  [[ "$runtime_image" =~ ^alpine:[0-9]+\.[0-9]+\.[0-9]+$ ]]
   for image in pgvector/pgvector:0.8.7-pg17-bookworm redis:7-alpine mailhog/mailhog:v1.0.1 "$runtime_image"; do
-    printf 'Runtime image pull: %s\n' "$image"
-    docker pull "$image" > "$runtime/image-pull.log" 2>&1
+    runtime_pull_image "$image"
   done
-  runtime_phase network-create
-  docker network create --driver bridge --internal --label pixeldesk.ci="$identity" "$network" > /dev/null 2> "$runtime/docker-error.log"
-  network_created=true
-  test "$(docker network inspect -f '{{.Internal}}' "$network")" = true
-
-  runtime_phase postgres-start
-  created+=(db)
-  docker run -d --name "${identity}-db" --network "$network" --network-alias db --label pixeldesk.ci="$identity" \
-    -e POSTGRES_USER=libredesk -e POSTGRES_PASSWORD=synthetic-ci-only -e POSTGRES_DB=libredesk \
-    pgvector/pgvector:0.8.7-pg17-bookworm > /dev/null 2> "$runtime/docker-error.log"
-  runtime_phase redis-start
-  created+=(redis)
-  docker run -d --name "${identity}-redis" --network "$network" --network-alias redis --label pixeldesk.ci="$identity" redis:7-alpine > /dev/null 2> "$runtime/docker-error.log"
-  runtime_phase mailhog-start
-  created+=(mailhog)
-  docker run -d --name "${identity}-mailhog" --network "$network" --network-alias mailhog --label pixeldesk.ci="$identity" \
-    -p 127.0.0.1:8025:8025 mailhog/mailhog:v1.0.1 > /dev/null 2> "$runtime/docker-error.log"
+  runtime_create_network
+  runtime_start_service db
+  runtime_start_service redis
+  runtime_start_service mailhog
   start_endpoint mailhog
 
   runtime_phase service-healthchecks

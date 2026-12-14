@@ -96,9 +96,9 @@ def network_owned(identity, net):
             and re.fullmatch(r"[a-f0-9]{64}", net.get("id", "")) is not None)
 
 
-def endpoint(identity, role, net, container):
+def service_address(identity, role, net, container):
     identity_checked(identity)
-    if role not in PORTS or not owned(identity, role, container):
+    if role not in ROLES or not owned(identity, role, container):
         raise ContractError("unowned_relay_target")
     if not network_owned(identity, net) or net.get("internal") is not True or net.get("driver") != "bridge" or net.get("ipv6") is not False:
         raise ContractError("unsafe_runtime_network")
@@ -119,6 +119,13 @@ def endpoint(identity, role, net, container):
         raise ContractError("invalid_private_container_address") from None
     if not valid or address.is_loopback or address.is_link_local:
         raise ContractError("invalid_private_container_address")
+    return str(address)
+
+
+def endpoint(identity, role, net, container):
+    if role not in PORTS:
+        raise ContractError("unowned_relay_target")
+    address = service_address(identity, role, net, container)
     port = PORTS[role]
     bindings = container.get("ports") or {}
     published = False
@@ -275,25 +282,29 @@ async def serve(identity, role):
     await asyncio.gather(*list(active), return_exceptions=True)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["guard", "endpoint", "serve", "report", "remove", "remove-network", "events"])
-    parser.add_argument("identity", nargs="?")
-    parser.add_argument("role", nargs="?")
-    args = parser.parse_args()
-    # Every executable path checks the hosted platform before Docker/network access.
+def hosted_identity():
+    """Shared entry guard before Docker/socket access; no command-line mutation."""
     spec = importlib.util.spec_from_file_location("runtime_preflight", Path(__file__).with_name("frontend-runner-preflight.py"))
     preflight = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(preflight)
     preflight.require_hosted_runner()
     if os.environ.get("DOCKER_HOST", "") not in {"", "unix:///var/run/docker.sock"} or os.environ.get("DOCKER_CONTEXT", "") not in {"", "default"}:
         raise ContractError("nonlocal_docker_daemon_refused")
+    return identity_checked(f"pixeldesk-ci-{os.environ.get('GITHUB_RUN_ID')}-{os.environ.get('GITHUB_RUN_ATTEMPT')}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["guard", "endpoint", "serve", "report", "remove", "remove-network", "events"])
+    parser.add_argument("identity", nargs="?")
+    parser.add_argument("role", nargs="?")
+    args = parser.parse_args()
+    current_identity = hosted_identity()
     if args.action == "guard":
-        identity_checked(f"pixeldesk-ci-{os.environ.get('GITHUB_RUN_ID')}-{os.environ.get('GITHUB_RUN_ATTEMPT')}")
         localhost_checked()
         return
     identity_checked(args.identity or "")
-    if args.identity != f"pixeldesk-ci-{os.environ.get('GITHUB_RUN_ID')}-{os.environ.get('GITHUB_RUN_ATTEMPT')}":
+    if args.identity != current_identity:
         raise ContractError("run_identity_mismatch")
     if args.action == "endpoint":
         print(*endpoint(args.identity, args.role, *snapshot(args.identity, args.role)))
