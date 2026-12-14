@@ -32,6 +32,7 @@ function mount(templates = [template], support = true) {
       config: { globalProperties: { emitter: mitt() } }
     }
   })
+  cy.wait('@employeeFavorites').its('response.body.data').should('deep.equal', [])
 }
 describe('Nachrichtenvorlagen im Antworteditor', () => {
   beforeEach(() => cy.viewport(1280, 1000))

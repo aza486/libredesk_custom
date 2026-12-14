@@ -26,5 +26,18 @@ import { mount } from 'cypress/vue'
 
 Cypress.Commands.add('mount', mount)
 
+// Account initialization and focus refreshes use the real favorites store.
+// Component tests have no backend; keep this read-only mock out of E2E support.
+beforeEach(() => {
+  cy.intercept(
+    { method: 'GET', pathname: '/api/v1/agents/me/favorites' },
+    {
+      statusCode: 200,
+      body: { status: 'success', data: [] },
+      headers: { 'cache-control': 'no-store' }
+    }
+  ).as('employeeFavorites')
+})
+
 // Example use:
 // cy.mount(MyComponent)
