@@ -206,8 +206,8 @@ runtime_main() {
   # Only generated CI configuration and the packed binary enter the runtime directory.
   common=(--network "$network" --label pixeldesk.ci="$identity" --workdir /work
     --mount "type=bind,src=$runtime,dst=/work"
-    --mount type=bind,src=/etc/ssl/certs,dst=/etc/ssl/certs,readonly
-    --mount type=bind,src=/usr/share/zoneinfo,dst=/usr/share/zoneinfo,readonly
+    --mount "type=bind,src=/etc/ssl/certs,dst=/etc/ssl/certs,readonly"
+    --mount "type=bind,src=/usr/share/zoneinfo,dst=/usr/share/zoneinfo,readonly"
     -e LIBREDESK_DB__PASSWORD=synthetic-ci-only
     -e LIBREDESK_APP__ENCRYPTION_KEY=SyntheticCIEncryptionKeyOnly1234
     -e LIBREDESK_APP__LOG_LEVEL=info
