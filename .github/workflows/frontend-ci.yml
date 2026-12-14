@@ -192,7 +192,9 @@ jobs:
         LIBREDESK_VERSION: v0.0.0-ci.${{ github.run_number }}
       run: make build STUFFBIN="$GOBIN/stuffbin"
     - name: Require actual packed asset contents
-      run: go run .github/scripts/verify-runtime-assets.go ./libredesk
+      run: |
+        go test -count=1 -p=2 -timeout=60s .github/scripts/verify-runtime-assets.go .github/scripts/verify-runtime-assets_test.go
+        go run .github/scripts/verify-runtime-assets.go ./libredesk
     - name: Check no build inputs were rewritten
       run: |
         git diff --exit-code -- .node-version go.mod go.sum frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml
