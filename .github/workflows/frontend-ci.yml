@@ -59,6 +59,8 @@ jobs:
       run: |
         python3 -m unittest discover -s .github/scripts -p test_frontend_preflight.py
         python3 -m unittest discover -s .github/scripts -p test_runtime_ci.py
+        python3 -m unittest discover -s .github/scripts -p test_frontend_workflow.py
+        node .github/scripts/test-infra-cypress.cjs
         node .github/scripts/test-frontend-reports.mjs
     - name: Verify mandatory quality runner prerequisites
       run: python3 .github/scripts/frontend-runner-preflight.py quality --install-missing
@@ -179,11 +181,14 @@ jobs:
         go mod verify
         mkdir -p "$GOBIN"
     - name: Collect and prepare mandatory runtime prerequisites on hosted Ubuntu
+      id: runtime_prerequisites
       run: python3 .github/scripts/frontend-runner-preflight.py runtime --install-missing
     - name: Install frozen dependencies and Cypress
+      id: runtime_dependencies
       working-directory: frontend
       run: pnpm install --frozen-lockfile
     - name: Verify Cypress binary and native system libraries
+      id: cypress_binary
       working-directory: frontend
       run: |
         cypress_version="$(node -p "require('cypress/package.json').version")"
@@ -191,18 +196,24 @@ jobs:
           --cypress-binary "$CYPRESS_CACHE_FOLDER/$cypress_version/Cypress/Cypress"
         pnpm exec cypress verify
     - name: Build main, widget, backend and stuff runtime assets
+      id: runtime_build
       env:
         LIBREDESK_VERSION: v0.0.0-ci.${{ github.run_number }}
       run: make build STUFFBIN="$GOBIN/stuffbin"
     - name: Require actual packed asset contents
+      id: runtime_assets
       run: |
         go test -count=1 -p=2 -timeout=60s .github/scripts/verify-runtime-assets.go .github/scripts/verify-runtime-assets_test.go
         go run .github/scripts/verify-runtime-assets.go ./libredesk
     - name: Check no build inputs were rewritten
+      id: runtime_inputs
       run: |
         git diff --exit-code -- .node-version go.mod go.sum frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml
         git diff --exit-code -- static/public frontend/public i18n
     - name: Run all Cypress component specs
+      id: components
       run: timeout 15m node .github/scripts/run-cypress.mjs component
     - name: Run fresh/idempotent/upgrade lifecycle and all Cypress E2E in isolated network
+      id: runtime_e2e
+      if: ${{ !cancelled() && steps.runtime_prerequisites.outcome == 'success' && steps.runtime_dependencies.outcome == 'success' && steps.cypress_binary.outcome == 'success' && steps.runtime_build.outcome == 'success' && steps.runtime_assets.outcome == 'success' && steps.runtime_inputs.outcome == 'success' }}
       run: bash .github/scripts/cypress-runtime.sh

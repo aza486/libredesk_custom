@@ -73,6 +73,7 @@ jobs:
       if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
       run: |
         python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+        node .github/scripts/test-infra-cypress.cjs
     - name: Test synthetic protocol peer without a network listener
       id: protocol-tests
       if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
@@ -89,6 +90,7 @@ jobs:
       id: shell
       if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
       run: |
+        shellcheck --version
         status=0
         shellcheck -x .github/scripts/cypress-runtime.sh .github/scripts/infra-smoke.sh || status=1
         bash -n .github/scripts/cypress-runtime.sh || status=1

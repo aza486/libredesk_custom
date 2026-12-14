@@ -60,6 +60,8 @@ smoke_isolation() {
     sleep 0.1
   done
   test "$ready" = true || return
+  # Expand routes only in the container; ShellCheck 0.9 does not recognize sh -c through timeout.
+  # shellcheck disable=SC2016
   timeout 10s docker exec "${identity}-app" sh -c 'set -eu; routes="$(ip -4 route show; ip -6 route show)"; ! printf "%s\n" "$routes" | grep -q "^default"' > /dev/null 2>&1 || return
   timeout 10s docker exec "${identity}-app" /work/infra-http --blocked "$decoy_ip" > /dev/null 2>&1
 }
