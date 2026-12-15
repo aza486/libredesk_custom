@@ -9,10 +9,10 @@ select
 from automation_rules where enabled is TRUE ORDER BY weight ASC;
 
 -- name: get-all
-SELECT id, created_at, updated_at, "name", description, "type", rules, events, enabled, weight, execution_mode from automation_rules where type = $1 ORDER BY weight ASC;
+SELECT id, created_at, updated_at, "name", COALESCE(description, '') AS description, "type", rules, events, enabled, weight, execution_mode from automation_rules where type = $1 ORDER BY weight ASC;
 
 -- name: get-rule
-SELECT id, created_at, updated_at, "name", description, "type", rules, events, enabled, weight, execution_mode from automation_rules where id = $1;
+SELECT id, created_at, updated_at, "name", COALESCE(description, '') AS description, "type", rules, events, enabled, weight, execution_mode from automation_rules where id = $1;
 
 -- name: update-rule
 UPDATE automation_rules SET name=$2, description=$3, type=$4, events=$5,
@@ -30,7 +30,7 @@ delete from automation_rules where id = $1;
 UPDATE automation_rules 
 SET enabled = NOT enabled, updated_at = NOW() 
 WHERE id = $1
-RETURNING *;
+RETURNING id, created_at, updated_at, "name", COALESCE(description, '') AS description, "type", rules, events, enabled, weight, execution_mode;
 
 -- name: update-rule-weight
 UPDATE automation_rules

@@ -1,18 +1,46 @@
 package automation
 
 import (
+	"database/sql"
 	"encoding/json"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/abhinavxd/libredesk/internal/automation/models"
 	cmodels "github.com/abhinavxd/libredesk/internal/conversation/models"
 	"github.com/abhinavxd/libredesk/internal/envelope"
 	"github.com/abhinavxd/libredesk/internal/testutil"
+	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/mock"
 	"github.com/volatiletech/null/v9"
 	"github.com/zerodha/logf"
 )
+
+// Read the stored row independently of the application's string projection.
+// In particular, NULL must remain distinguishable from an empty description.
+type automationRuleSnapshot struct {
+	ID            int             `db:"id"`
+	CreatedAt     time.Time       `db:"created_at"`
+	UpdatedAt     time.Time       `db:"updated_at"`
+	Name          string          `db:"name"`
+	Description   sql.NullString  `db:"description"`
+	Type          string          `db:"type"`
+	Events        []byte          `db:"events"`
+	Enabled       bool            `db:"enabled"`
+	Weight        int             `db:"weight"`
+	ExecutionMode string          `db:"execution_mode"`
+	Rules         json.RawMessage `db:"rules"`
+}
+
+func snapshotAutomationRule(t *testing.T, db *sqlx.DB, id int) automationRuleSnapshot {
+	t.Helper()
+	var snapshot automationRuleSnapshot
+	if err := db.Get(&snapshot, `SELECT id,created_at,updated_at,name,description,type,events,enabled,weight,execution_mode,rules FROM automation_rules WHERE id=$1`, id); err != nil {
+		t.Fatalf("reading independent automation SQL snapshot: %v", err)
+	}
+	return snapshot
+}
 
 // Executed by the existing isolated PostgreSQL CI harness, never needs a new service.
 func TestSecurityPostgresAutomationWrites(t *testing.T) {
@@ -108,12 +136,22 @@ func TestSecurityPostgresAutomationWrites(t *testing.T) {
 	if err := db.Get(&legacyID, `INSERT INTO automation_rules(name,type,rules,enabled) VALUES($1,$2,$3,false) RETURNING id`, legacy.Name, legacy.Type, legacy.Rules); err != nil {
 		t.Fatal(err)
 	}
+	legacyBefore := snapshotAutomationRule(t, db, legacyID)
+	if legacyBefore.Description.Valid || legacyBefore.Enabled {
+		t.Fatal("legacy fixture must have a NULL description and be disabled")
+	}
 	if _, err := e.ToggleRule(legacyID); err == nil {
 		t.Fatal("invalid legacy automation enabled")
+	} else if apiErr, ok := err.(envelope.Error); !ok || apiErr.ErrorType != envelope.InputError {
+		t.Fatalf("invalid legacy automation failed outside validation: %v", err)
+	}
+	if !reflect.DeepEqual(legacyBefore, snapshotAutomationRule(t, db, legacyID)) {
+		t.Fatal("rejected activation mutated the stored legacy rule")
 	}
 	if _, err := db.Exec(`UPDATE automation_rules SET enabled=true WHERE id=$1`, legacyID); err != nil {
 		t.Fatal(err)
 	}
+	legacyBefore = snapshotAutomationRule(t, db, legacyID)
 	e.ReloadRules()
 	if len(e.rules) != 0 {
 		t.Fatal("invalid stored rule entered execution cache")
@@ -178,9 +216,89 @@ func TestSecurityPostgresAutomationWrites(t *testing.T) {
 	if store.callCount != 1 || store.appliedActions[0].Type != models.ActionSendPrivateNote {
 		t.Fatal("reloaded UI rule did not execute")
 	}
-	legacySaved, err := e.GetRule(legacyID)
-	if err != nil || !legacySaved.Enabled || legacySaved.Type != legacy.Type {
+	if !reflect.DeepEqual(legacyBefore, snapshotAutomationRule(t, db, legacyID)) {
 		t.Fatal("invalid legacy definition was automatically changed")
 	}
 
+}
+
+func TestSecurityPostgresAutomationNullDescription(t *testing.T) {
+	db := testutil.NewDB(t, "automation_null_description")
+	defer db.Close()
+	lo := logf.New(logf.Opts{})
+	e, err := New(Opts{DB: db, Lo: &lo, I18n: testutil.NewI18n(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []bool{false, true} {
+		name := "valid"
+		if invalid {
+			name = "invalid"
+		}
+		t.Run(name, func(t *testing.T) {
+			rule := validSecurityRule()
+			if invalid {
+				rule.Type = "SYNTHETIC_UNKNOWN"
+			}
+			var id int
+			if err := db.Get(&id, `INSERT INTO automation_rules(name,type,rules,enabled) VALUES($1,$2,$3,true) RETURNING id`, rule.Name, rule.Type, rule.Rules); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if _, err := db.Exec(`DELETE FROM automation_rules WHERE id=$1`, id); err != nil {
+					t.Error(err)
+				}
+				e.ReloadRules()
+			})
+			before := snapshotAutomationRule(t, db, id)
+			if before.Description.Valid {
+				t.Fatal("legacy fixture description must be NULL")
+			}
+			t.Run("get", func(t *testing.T) {
+				got, err := e.GetRule(id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got.ID != id || got.Description != "" || !got.Enabled || got.Type != rule.Type || !reflect.DeepEqual(got.Rules, before.Rules) {
+					t.Fatal("single-rule read changed legacy metadata or definition")
+				}
+			})
+			t.Run("list", func(t *testing.T) {
+				got, err := e.GetAllRules([]byte(rule.Type))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(got) != 1 || got[0].ID != id || got[0].Description != "" || !got[0].Enabled || !reflect.DeepEqual(got[0].Rules, before.Rules) {
+					t.Fatal("list read changed legacy metadata or definition")
+				}
+			})
+			e.ReloadRules()
+			wantCached := 1
+			if invalid {
+				wantCached = 0
+			}
+			if len(e.rules) != wantCached {
+				t.Fatal("NULL description changed execution eligibility")
+			}
+			if !reflect.DeepEqual(before, snapshotAutomationRule(t, db, id)) {
+				t.Fatal("reading or reloading mutated the stored legacy rule")
+			}
+			toggled, err := e.ToggleRule(id)
+			if err != nil {
+				if !reflect.DeepEqual(before, snapshotAutomationRule(t, db, id)) {
+					t.Fatal("failed deactivation mutated the stored legacy rule")
+				}
+				t.Fatalf("deactivating legacy rule with NULL description: %v", err)
+			}
+			if toggled.Enabled || toggled.Description != "" || toggled.ID != id || toggled.Type != rule.Type || !reflect.DeepEqual(toggled.Rules, before.Rules) {
+				t.Fatal("deactivation returned incorrect legacy rule")
+			}
+			after := snapshotAutomationRule(t, db, id)
+			before.Enabled = false
+			before.UpdatedAt = after.UpdatedAt // Toggle is allowed to update this timestamp.
+			if !reflect.DeepEqual(before, after) || len(e.rules) != 0 {
+				t.Fatal("deactivation changed the legacy definition or retained an executable rule")
+			}
+		})
+	}
 }
