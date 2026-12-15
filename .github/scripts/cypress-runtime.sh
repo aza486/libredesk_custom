@@ -24,15 +24,33 @@ runtime_error() {
   exit "$status"
 }
 
+runtime_postgres_sql() {
+  local query="$1" limit="${2:-3s}"
+  # Fixed synthetic CI credentials, never host/operator PostgreSQL configuration.
+  timeout "$limit" docker exec -e PGPASSWORD=synthetic-ci-only -e PGCONNECT_TIMEOUT=2 \
+    "${identity}-db" psql -X -w -h 127.0.0.1 -p 5432 -U libredesk -d libredesk \
+    -v ON_ERROR_STOP=1 -Atq -c "$query"
+}
+
 probe_services() {
-  local redis_reply
+  local redis_reply postgres_reply
   # Independent commands: a failed PostgreSQL probe never hides Redis/MailHog.
   health[postgres]=unavailable
   health[redis]=unavailable
   health[mailhog-process]=unavailable
   health[mailhog-direct]=unavailable
   health[mailhog-loopback]=unavailable
-  if timeout 3s docker exec "${identity}-db" pg_isready -U libredesk -d libredesk > /dev/null 2>&1; then health[postgres]=ready; fi
+  # The image's temporary initialization server listens on Unix sockets only.
+  # TCP readiness alone does not prove that our database/login can execute SQL.
+  if timeout 3s docker exec "${identity}-db" pg_isready -h 127.0.0.1 -p 5432 -U libredesk -d libredesk > /dev/null 2>&1; then
+    if ! postgres_reply="$(runtime_postgres_sql 'SELECT 1;' 2>/dev/null)"; then
+      health[postgres]=sql_execution_failed
+    elif [[ "$postgres_reply" != 1 ]]; then
+      health[postgres]=sql_result_unexpected
+    else
+      health[postgres]=ready
+    fi
+  fi
   if redis_reply="$(timeout 3s docker exec "${identity}-redis" redis-cli ping 2>/dev/null)" && [[ "$redis_reply" == PONG ]]; then health[redis]=ready; fi
   if [[ "$(timeout 3s docker inspect -f '{{.State.Running}}' "${identity}-mailhog" 2>/dev/null || true)" == true ]]; then health[mailhog-process]=ready; fi
   if [[ -n "$mail_ip" ]] && curl -4 --noproxy '*' --connect-timeout 1 --max-time 2 -fsS "http://${mail_ip}:8025/api/v2/messages" > /dev/null 2>&1; then health[mailhog-direct]=ready; fi

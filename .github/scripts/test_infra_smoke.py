@@ -106,6 +106,50 @@ class SmokeBashContracts(unittest.TestCase):
         return subprocess.run(["bash", "-c", 'source "$1"\n' + body, "synthetic", str(ROOT / ".github/scripts/infra-smoke.sh")],
                               cwd=ROOT, capture_output=True, text=True, timeout=10)
 
+    def test_pgvector_requires_final_tcp_sql_and_exact_vector_result(self):
+        for mode, expected in [("ready", None), ("socket_only", "sql_execution_failed"),
+                               ("sql_error", "sql_execution_failed"), ("timeout", "sql_execution_failed"),
+                               ("wrong", "sql_result_unexpected"), ("empty", "sql_result_unexpected"),
+                               ("extra", "sql_result_unexpected")]:
+            with self.subTest(mode=mode):
+                result = self.shell('''
+identity=pixeldesk-ci-123-1
+mode=''' + mode + '''
+timeout() {
+  test "$1" = 10s || return 20
+  shift
+  if [[ "$mode" == timeout ]]; then return 124; fi
+  "$@"
+}
+docker() {
+  # A socket-only initialization server would accept the old psql invocation.
+  if [[ "$*" != *' psql -X -w -h 127.0.0.1 -p 5432 '* ]]; then printf '0\n'; return 0; fi
+  [[ "$*" == *' -e PGPASSWORD=synthetic-ci-only -e PGCONNECT_TIMEOUT=2 '* ]] || return 19
+  [[ "$*" == *' -U libredesk -d libredesk -v ON_ERROR_STOP=1 -Atq -c '* ]] || return 21
+  [[ "$*" == *'CREATE EXTENSION IF NOT EXISTS vector;'* ]] || return 22
+  [[ "$*" == *"SELECT '[1,2,3]'::vector <-> '[1,2,3]'::vector;"* ]] || return 23
+  case "$mode" in
+    ready) printf '0\n' ;;
+    socket_only|sql_error) printf 'SYNTHETIC_PRIVATE_SQL_ERROR\n' >&2; printf '0\n'; return 7 ;;
+    wrong) printf '1\n' ;;
+    empty) return 0 ;;
+    extra) printf '0\nSYNTHETIC_PRIVATE_SQL_RESULT\n' ;;
+  esac
+}
+smoke_check pgvector smoke_pgvector
+printf 'Synthetic failures=%s\n' "$failures"
+''')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                if expected is None:
+                    self.assertIn("name=pgvector result=passed", result.stdout)
+                    self.assertIn("Synthetic failures=0", result.stdout)
+                    self.assertNotIn("category=", result.stderr)
+                else:
+                    self.assertIn("name=pgvector result=failed", result.stdout)
+                    self.assertIn("Synthetic failures=1", result.stdout)
+                    self.assertIn(f"category={expected}", result.stderr)
+                self.assertNotIn("SYNTHETIC_PRIVATE", result.stdout + result.stderr)
+
     def test_failure_is_counted_and_independent_checks_continue(self):
         result = self.shell('''
 smoke_check synthetic-failure bash -c 'exit 9'

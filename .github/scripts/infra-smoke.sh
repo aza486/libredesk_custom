@@ -22,9 +22,15 @@ smoke_check() {
 }
 
 smoke_pgvector() {
-  timeout 10s docker exec "${identity}-db" psql -U libredesk -d libredesk -v ON_ERROR_STOP=1 -Atc \
-    "CREATE EXTENSION IF NOT EXISTS vector; SELECT '[1,2,3]'::vector <-> '[1,2,3]'::vector;" > "$runtime/pgvector.log" 2>&1 || return
-  grep -qx 0 "$runtime/pgvector.log"
+  local reply
+  if ! reply="$(runtime_postgres_sql "CREATE EXTENSION IF NOT EXISTS vector; SELECT '[1,2,3]'::vector <-> '[1,2,3]'::vector;" 10s 2>/dev/null)"; then
+    printf 'Infrastructure pgvector: category=sql_execution_failed\n' >&2
+    return 1
+  fi
+  if [[ "$reply" != 0 ]]; then
+    printf 'Infrastructure pgvector: category=sql_result_unexpected\n' >&2
+    return 1
+  fi
 }
 
 smoke_start_peer() {

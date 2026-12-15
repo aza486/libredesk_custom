@@ -275,6 +275,103 @@ class BashContracts(unittest.TestCase):
         return subprocess.run(["bash", "-c", 'source "$1"\n' + body, "synthetic", script],
                               capture_output=True, text=True, timeout=10)
 
+    def test_wait_requires_final_tcp_and_authenticated_sql_after_socket_startup(self):
+        result = self.shell('''
+identity=pixeldesk-ci-123-1
+mail_ip=172.25.0.3
+tcp_checks=0
+trace="$(mktemp)"
+trap 'rm -f -- "$trace"' EXIT
+timeout() { shift; "$@"; }
+sleep() { :; }
+docker() {
+  if [[ "$*" == *pg_isready* ]]; then
+    # A hostless probe would succeed immediately on the temporary socket server.
+    if [[ "$*" != *' -h 127.0.0.1 -p 5432 '* ]]; then return 0; fi
+    tcp_checks=$((tcp_checks + 1))
+    (( tcp_checks >= 2 ))
+  elif [[ "$*" == *psql* ]]; then
+    [[ "$*" == *' -e PGPASSWORD=synthetic-ci-only -e PGCONNECT_TIMEOUT=2 '* ]] || return 19
+    [[ "$*" == *' psql -X -w -h 127.0.0.1 -p 5432 -U libredesk -d libredesk -v ON_ERROR_STOP=1 -Atq -c SELECT 1;' ]] || return 20
+    printf 'sql\n' >> "$trace"
+    if (( tcp_checks == 2 )); then return 7; fi
+    printf '1\n'
+  elif [[ "$*" == *redis-cli* ]]; then printf 'PONG\n';
+  else printf 'true\n'; fi
+}
+curl() { return 0; }
+wait_services
+test "$tcp_checks" -eq 3
+test "$(wc -l < "$trace")" -eq 2
+''')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("service=postgres result=unavailable", result.stdout)
+        self.assertIn("service=postgres result=ready", result.stdout)
+
+    def test_socket_only_startup_never_finishes_bounded_wait(self):
+        result = self.shell('''
+identity=pixeldesk-ci-123-1
+mail_ip=172.25.0.3
+tcp_checks=0
+timeout() { shift; "$@"; }
+sleep() { :; }
+docker() {
+  if [[ "$*" == *pg_isready* ]]; then
+    if [[ "$*" != *' -h 127.0.0.1 -p 5432 '* ]]; then return 0; fi
+    tcp_checks=$((tcp_checks + 1))
+    return 1
+  elif [[ "$*" == *psql* ]]; then return 0;
+  elif [[ "$*" == *redis-cli* ]]; then printf 'PONG\n';
+  else printf 'true\n'; fi
+}
+curl() { return 0; }
+if wait_services; then exit 99; fi
+test "$tcp_checks" -eq 30
+report_health
+''')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("service=postgres result=unavailable", result.stdout)
+        self.assertNotIn("service=postgres result=ready", result.stdout)
+        self.assertIn("service=redis result=ready", result.stdout)
+
+    def test_sql_failure_and_unexpected_results_are_safe_and_independent(self):
+        for mode, expected in [("error", "sql_execution_failed"), ("timeout", "sql_execution_failed"),
+                               ("wrong", "sql_result_unexpected"), ("empty", "sql_result_unexpected"),
+                               ("extra", "sql_result_unexpected"), ("ready", "ready")]:
+            with self.subTest(mode=mode):
+                result = self.shell('''
+identity=pixeldesk-ci-123-1
+mail_ip=172.25.0.3
+mode=''' + mode + '''
+timeout() {
+  test "$1" = 3s || return 20
+  shift
+  if [[ "$mode" == timeout && "$*" == *psql* ]]; then return 124; fi
+  "$@"
+}
+docker() {
+  if [[ "$*" == *pg_isready* ]]; then return 0;
+  elif [[ "$*" == *psql* ]]; then
+    case "$mode" in
+      error) printf 'SYNTHETIC_PRIVATE_ERROR\n' >&2; return 7 ;;
+      wrong) printf 'SYNTHETIC_PRIVATE_SQL_RESULT\n' ;;
+      empty) return 0 ;;
+      extra) printf '1\nSYNTHETIC_PRIVATE_SQL_RESULT\n' ;;
+      ready) printf '1\n' ;;
+    esac
+  elif [[ "$*" == *redis-cli* ]]; then printf 'PONG\n';
+  else printf 'true\n'; fi
+}
+curl() { return 0; }
+probe_services
+report_health
+''')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"service=postgres result={expected}", result.stdout)
+                for service in ["redis", "mailhog-process", "mailhog-direct", "mailhog-loopback"]:
+                    self.assertIn(f"service={service} result=ready", result.stdout)
+                self.assertNotIn("SYNTHETIC_PRIVATE", result.stdout + result.stderr)
+
     def test_service_failures_do_not_short_circuit_other_probes(self):
         for failing in ["postgres", "redis", "mailhog-process", "mailhog-direct", "mailhog-loopback"]:
             result = self.shell('''
@@ -283,6 +380,7 @@ mail_ip=172.25.0.3
 timeout() { shift; "$@"; }
 docker() {
   if [[ "$*" == *pg_isready* ]]; then [[ "$failing" != postgres ]];
+  elif [[ "$*" == *psql* ]]; then printf '1\n';
   elif [[ "$*" == *redis-cli* ]]; then [[ "$failing" != redis ]] && printf 'PONG\n';
   else [[ "$failing" != mailhog-process ]] && printf 'true\n'; fi
 }
@@ -379,6 +477,7 @@ timeout() { shift; "$@"; }
 docker() {
   if [[ "$*" == *--version* ]]; then printf 'v0.0.0-ci.7 (#abcdef synthetic)\n';
   elif [[ "$*" == *redis-cli* ]]; then printf 'PONG\n';
+  elif [[ "$*" == *psql* ]]; then printf '1\n';
   elif [[ "$*" == *inspect* ]]; then printf 'true\n'; fi
 }
 python3() { if [[ "$2" == endpoint ]]; then printf 'published 172.25.0.3\n'; fi; return 0; }
