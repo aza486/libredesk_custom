@@ -27,6 +27,7 @@ import (
 	"github.com/abhinavxd/libredesk/internal/colorlog"
 	"github.com/abhinavxd/libredesk/internal/csat"
 	customAttribute "github.com/abhinavxd/libredesk/internal/custom_attribute"
+	"github.com/abhinavxd/libredesk/internal/dbutil"
 	"github.com/abhinavxd/libredesk/internal/learning"
 	"github.com/abhinavxd/libredesk/internal/macro"
 	notifier "github.com/abhinavxd/libredesk/internal/notification"
@@ -192,7 +193,7 @@ func main() {
 			log.Fatal("--check-system-tags cannot be combined with database-changing commands")
 		}
 		if err := checkInstalledDatabase(ctx, db); err != nil {
-			log.Fatalf("system data preflight failed: %v", err)
+			log.Fatalf("system data preflight failed: category=%s", dbutil.ErrorCategory(err))
 		}
 		log.Println("installation preflight successful: schema, migration history, system account, tags and Kundensupport role are valid")
 		return
@@ -200,7 +201,7 @@ func main() {
 
 	if ko.Bool("install") {
 		if err := install(ctx, db, fs, ko.Bool("idempotent-install"), !ko.Bool("yes")); err != nil {
-			log.Fatalf("installation failed: %v", err)
+			log.Fatalf("installation failed: category=%s", dbutil.ErrorCategory(err))
 		}
 		os.Exit(0)
 	}
@@ -212,12 +213,12 @@ func main() {
 
 	if ko.Bool("upgrade") {
 		if err := upgrade(db, fs, !ko.Bool("yes")); err != nil {
-			log.Fatalf("upgrade failed: %v", err)
+			log.Fatalf("upgrade failed: category=%s", dbutil.ErrorCategory(err))
 		}
 		return
 	}
 	if err := prepareApplicationDatabase(ctx, db); err != nil {
-		log.Fatalf("database initialization failed: %v", err)
+		log.Fatalf("database initialization failed: category=%s", dbutil.ErrorCategory(err))
 	}
 
 	// Load app settings from DB into the Koanf instance.
@@ -283,7 +284,7 @@ func main() {
 	automation.SetConversationStore(conversation)
 	systemUser, err := user.GetSystemUser()
 	if err != nil {
-		log.Fatalf("error fetching system user: %v", err)
+		log.Fatalf("error fetching system user: category=%s", dbutil.ErrorCategory(err))
 	}
 	automation.SetSystemUserID(systemUser.ID)
 	conversation.SetAIAgent(aiAgent)
@@ -418,7 +419,7 @@ func main() {
 			colorlog.Green("Unix socket created at %s", ko.String("app.server.socket"))
 		}
 		if err := g.ListenAndServe(ko.String("app.server.address"), ko.String("app.server.socket"), s); err != nil {
-			log.Fatalf("error starting server: %v", err)
+			log.Fatalf("error starting server: category=%s", dbutil.ErrorCategory(err))
 		}
 	}()
 
@@ -436,9 +437,9 @@ func main() {
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), serverShutdownTimeout)
 	if err := s.ShutdownWithContext(shutdownCtx); err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
-			colorlog.Red("HTTP server drain timed out after %s, exiting with connections still open: %v", serverShutdownTimeout, err)
+			colorlog.Red("HTTP server drain timed out after %s, exiting with connections still open: category=%s", serverShutdownTimeout, dbutil.ErrorCategory(err))
 		} else {
-			colorlog.Red("error shutting down HTTP server: %v", err)
+			colorlog.Red("error shutting down HTTP server: category=%s", dbutil.ErrorCategory(err))
 		}
 	}
 	cancelShutdown()

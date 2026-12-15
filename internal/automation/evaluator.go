@@ -9,13 +9,14 @@ import (
 
 	"github.com/abhinavxd/libredesk/internal/automation/models"
 	cmodels "github.com/abhinavxd/libredesk/internal/conversation/models"
+	"github.com/abhinavxd/libredesk/internal/dbutil"
 	umodels "github.com/abhinavxd/libredesk/internal/user/models"
 )
 
 // evalConversationRules evaluates a list of rules against a given conversation.
 func (e *Engine) evalConversationRules(rules []models.Rule, conversation cmodels.Conversation, previousValues map[string]string) {
 	for _, rule := range rules {
-		e.lo.Debug("evaluating rules for conversation", "rule", rule, "conversation_id", conversation.ID)
+		e.lo.Debug("evaluating rules for conversation", "conversation_id", conversation.ID)
 
 		if len(rule.Groups) > 2 {
 			e.lo.Warn("WARNING: more than 2 groups found for rules skipping evaluation")
@@ -38,7 +39,7 @@ func (e *Engine) evalConversationRules(rules []models.Rule, conversation cmodels
 			e.suppress(conversation.UUID)
 			for _, action := range rule.Actions {
 				if err := e.conversationStore.ApplyAction(action, conversation, umodels.User{}); err != nil {
-					e.lo.Error("error applying action on conversation", "action", action, "conversation_uuid", conversation.UUID, "error", err)
+					e.lo.Error("error applying action on conversation", "conversation_uuid", conversation.UUID, "category", dbutil.ErrorCategory(err))
 				}
 			}
 			e.unsuppress(conversation.UUID)
@@ -93,7 +94,7 @@ func (e *Engine) evaluateGroup(rules []models.RuleDetail, operator string, conve
 		}
 		return false
 	default:
-		e.lo.Error("invalid group operator", "operator", operator)
+		e.lo.Error("invalid group operator", "category", "invalid_rule")
 	}
 	return false
 }
@@ -112,8 +113,8 @@ func (e *Engine) evaluateRule(rule models.RuleDetail, conversation cmodels.Conve
 		rule.FieldType = models.FieldTypeConversationField
 	}
 
-	e.lo.Debug("evaluating rule", "rule_field", rule.Field, "field_type", rule.FieldType, "rule_operator", rule.Operator,
-		"rule_value", rule.Value, "conversation_uuid", conversation.UUID)
+	e.lo.Debug("evaluating rule", "rule_operator", rule.Operator,
+		"conversation_uuid", conversation.UUID)
 
 	if rule.FieldType == models.FieldTypeConversationField {
 		switch rule.Field {
@@ -156,12 +157,12 @@ func (e *Engine) evaluateRule(rule models.RuleDetail, conversation cmodels.Conve
 			// An absent key is not the same as an empty previous value.
 			previous, ok := previousValues[rule.Field]
 			if !ok {
-				e.lo.Debug("no previous value available for field, skipping rule", "field", rule.Field, "conversation_uuid", conversation.UUID)
+				e.lo.Debug("no previous value available for field, skipping rule", "conversation_uuid", conversation.UUID)
 				return false
 			}
 			valueToCompare = previous
 		default:
-			e.lo.Error("error unrecognized conversation field", "field", rule.Field, "field_type", rule.FieldType, "conversation_uuid", conversation.UUID)
+			e.lo.Error("error unrecognized conversation field", "conversation_uuid", conversation.UUID)
 			return false
 		}
 	} else if rule.FieldType == models.FieldTypeContactCustomAttribute {
@@ -170,10 +171,10 @@ func (e *Engine) evaluateRule(rule models.RuleDetail, conversation cmodels.Conve
 
 		// Unmarshal the custom attributes
 		if err := json.Unmarshal(attributes, &customAttributes); err != nil {
-			e.lo.Error("error unmarshalling custom attributes", "conversation_uuid", conversation.UUID, "error", err)
+			e.lo.Error("error unmarshalling custom attributes", "conversation_uuid", conversation.UUID, "category", dbutil.ErrorCategory(err))
 			return false
 		}
-		e.lo.Debug("unmarshalled custom attributes", "custom_attributes", customAttributes, "conversation_uuid", conversation.UUID)
+		e.lo.Debug("unmarshalled custom attributes", "conversation_uuid", conversation.UUID)
 
 		// Check if the field exists in the custom attributes, If the field is not found, return false.
 		if val, ok := customAttributes[rule.Field]; ok {
@@ -192,11 +193,11 @@ func (e *Engine) evaluateRule(rule models.RuleDetail, conversation cmodels.Conve
 				valueToCompare = fmt.Sprintf("%v", v)
 			}
 		} else {
-			e.lo.Warn("field not found in custom attribute", "field", rule.Field, "field_type", rule.FieldType, "conversation_uuid", conversation.UUID, "custom_attributes", customAttributes)
+			e.lo.Warn("field not found in custom attribute", "conversation_uuid", conversation.UUID)
 			return false
 		}
 	} else {
-		e.lo.Error("error unrecognized field type", "field_type", rule.FieldType, "conversation_uuid", conversation.UUID)
+		e.lo.Error("error unrecognized field type", "conversation_uuid", conversation.UUID)
 		return false
 	}
 
@@ -217,9 +218,8 @@ func (e *Engine) evaluateRule(rule models.RuleDetail, conversation cmodels.Conve
 		}
 	}
 
-	e.lo.Debug("evaluating rule", "rule_field", rule.Field, "rule_operator", rule.Operator,
-		"rule_value", rule.Value, "rule_values", ruleValues, "value_to_compare",
-		valueToCompare, "conversation_uuid", conversation.UUID)
+	e.lo.Debug("evaluating rule", "rule_operator", rule.Operator,
+		"conversation_uuid", conversation.UUID)
 
 	// Compare with set operator
 	switch rule.Operator {
@@ -294,7 +294,7 @@ func (e *Engine) evaluateRule(rule models.RuleDetail, conversation cmodels.Conve
 	case models.RuleOperatorStartsWith:
 		conditionMet = strings.HasPrefix(valueToCompare, rule.Value)
 	default:
-		e.lo.Error("error unrecognized rule logical operator", "operator", rule.Operator)
+		e.lo.Error("error unrecognized rule logical operator", "category", "invalid_rule")
 		return false
 	}
 	e.lo.Debug("conversation automation rule status", "has_met", conditionMet, "conversation_uuid", conversation.UUID)

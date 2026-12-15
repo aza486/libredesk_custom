@@ -6,6 +6,8 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/abhinavxd/libredesk/internal/dbutil"
 	"github.com/abhinavxd/libredesk/internal/envelope"
@@ -70,7 +72,7 @@ func (u *Manager) GetAll() ([]models.Team, error) {
 		if errors.Is(err, sql.ErrNoRows) {
 			return teams, nil
 		}
-		u.lo.Error("error fetching teams", "error", err)
+		u.lo.Error("error fetching teams", "category", dbutil.ErrorCategory(err))
 		return teams, envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return teams, nil
@@ -83,7 +85,7 @@ func (u *Manager) GetAllCompact() ([]models.TeamCompact, error) {
 		if errors.Is(err, sql.ErrNoRows) {
 			return teams, nil
 		}
-		u.lo.Error("error fetching teams", "error", err)
+		u.lo.Error("error fetching teams", "category", dbutil.ErrorCategory(err))
 		return teams, envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return teams, nil
@@ -94,10 +96,10 @@ func (u *Manager) Get(id int) (models.Team, error) {
 	var team models.Team
 	if err := u.q.GetTeam.Get(&team, id); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			u.lo.Error("team not found", "id", id, "error", err)
+			u.lo.Error("team not found", "id", id, "category", dbutil.ErrorCategory(err))
 			return team, envelope.NewError(envelope.InputError, u.i18n.T("validation.notFoundTeam"), nil)
 		}
-		u.lo.Error("error fetching team", "id", id, "error", err)
+		u.lo.Error("error fetching team", "id", id, "category", dbutil.ErrorCategory(err))
 		return team, envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return team, nil
@@ -105,23 +107,41 @@ func (u *Manager) Get(id int) (models.Team, error) {
 
 // Create creates a new team.
 func (u *Manager) Create(name, timezone, conversationAssignmentType string, businessHrsID, slaPolicyID null.Int, emoji string, maxAutoAssignedConversations int) (models.Team, error) {
+	if strings.TrimSpace(name) == "" || len([]rune(name)) > 140 || timezone == "" {
+		return models.Team{}, envelope.NewError(envelope.InputError, "Invalid team fields", nil)
+	}
+	if _, err := time.LoadLocation(timezone); err != nil {
+		return models.Team{}, envelope.NewError(envelope.InputError, "Invalid timezone", nil)
+	}
+	if conversationAssignmentType != "Round robin" && conversationAssignmentType != "Manual" {
+		return models.Team{}, envelope.NewError(envelope.InputError, "Invalid assignment type", nil)
+	}
 	var team models.Team
 	if err := u.q.InsertTeam.Get(&team, name, timezone, conversationAssignmentType, businessHrsID, slaPolicyID, emoji, maxAutoAssignedConversations); err != nil {
 		if dbutil.IsUniqueViolationError(err) {
-			return team, envelope.NewError(envelope.GeneralError, u.i18n.T("errors.alreadyExistsTeam"), nil)
+			return team, envelope.NewError(envelope.ConflictError, u.i18n.T("errors.alreadyExistsTeam"), nil)
 		}
-		u.lo.Error("error inserting team", "error", err)
-		return team, envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
+		u.lo.Error("error inserting team", "category", dbutil.ErrorCategory(err))
+		return team, dbutil.WriteError(err)
 	}
 	return team, nil
 }
 
 // Update updates an existing team.
 func (u *Manager) Update(id int, name, timezone, conversationAssignmentType string, businessHrsID, slaPolicyID null.Int, emoji string, maxAutoAssignedConversations int) (models.Team, error) {
+	if strings.TrimSpace(name) == "" || len([]rune(name)) > 140 || timezone == "" {
+		return models.Team{}, envelope.NewError(envelope.InputError, "Invalid team fields", nil)
+	}
+	if _, err := time.LoadLocation(timezone); err != nil {
+		return models.Team{}, envelope.NewError(envelope.InputError, "Invalid timezone", nil)
+	}
+	if conversationAssignmentType != "Round robin" && conversationAssignmentType != "Manual" {
+		return models.Team{}, envelope.NewError(envelope.InputError, "Invalid assignment type", nil)
+	}
 	var team models.Team
 	if err := u.q.UpdateTeam.Get(&team, id, name, timezone, conversationAssignmentType, businessHrsID, slaPolicyID, emoji, maxAutoAssignedConversations); err != nil {
-		u.lo.Error("error updating team", "error", err)
-		return team, envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
+		u.lo.Error("error updating team", "category", dbutil.ErrorCategory(err))
+		return team, dbutil.WriteError(err)
 	}
 	return team, nil
 }
@@ -133,7 +153,7 @@ func (u *Manager) Delete(id int) ([]int, error) {
 		return nil, err
 	}
 	if _, err := u.q.DeleteTeam.Exec(id); err != nil {
-		u.lo.Error("error deleting team", "error", err)
+		u.lo.Error("error deleting team", "category", dbutil.ErrorCategory(err))
 		return nil, envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	ids := make([]int, 0, len(members))
@@ -150,7 +170,7 @@ func (u *Manager) GetUserTeams(userID int) ([]models.Team, error) {
 		if errors.Is(err, sql.ErrNoRows) {
 			return teams, nil
 		}
-		u.lo.Error("error fetching teams", "user_id", userID, "error", err)
+		u.lo.Error("error fetching teams", "user_id", userID, "category", dbutil.ErrorCategory(err))
 		return teams, envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return teams, nil
@@ -159,7 +179,7 @@ func (u *Manager) GetUserTeams(userID int) ([]models.Team, error) {
 // UpsertUserTeams updates/inserts exists user teams
 func (u *Manager) UpsertUserTeams(id int, teamNames []string) error {
 	if _, err := u.q.UpsertUserTeams.Exec(id, pq.Array(teamNames)); err != nil {
-		u.lo.Error("error updating user teams", "error", err)
+		u.lo.Error("error updating user teams", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return nil
@@ -169,7 +189,7 @@ func (u *Manager) UpsertUserTeams(id int, teamNames []string) error {
 func (u *Manager) UserBelongsToTeam(teamID, userID int) (bool, error) {
 	var exists bool
 	if err := u.q.UserBelongsToTeam.Get(&exists, teamID, userID); err != nil {
-		u.lo.Error("error fetching team members", "team_id", teamID, "user_id", userID, "error", err)
+		u.lo.Error("error fetching team members", "team_id", teamID, "user_id", userID, "category", dbutil.ErrorCategory(err))
 		return false, envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return exists, nil
@@ -182,7 +202,7 @@ func (u *Manager) GetMembers(id int) ([]models.TeamMember, error) {
 		if errors.Is(err, sql.ErrNoRows) {
 			return members, nil
 		}
-		u.lo.Error("error fetching team members", "team_id", id, "error", err)
+		u.lo.Error("error fetching team members", "team_id", id, "category", dbutil.ErrorCategory(err))
 		return members, fmt.Errorf("fetching team members: %w", err)
 	}
 	return members, nil

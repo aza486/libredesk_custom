@@ -11,9 +11,14 @@ describe('API: business hours', () => {
   beforeEach(() => cy.login())
 
   it('rejects a create with no name', () => {
-    cy.api('POST', '/api/v1/business-hours', { description: 'no name', is_always_open: true }, {
-      failOnStatusCode: false
-    }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/business-hours',
+      { description: 'no name', is_always_open: true },
+      {
+        failOnStatusCode: false
+      }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
       expect(body.message).to.match(/name/i)
@@ -21,31 +26,47 @@ describe('API: business hours', () => {
   })
 
   it('rejects an update with a blank name', () => {
-    cy.api('PUT', '/api/v1/business-hours/1', { name: '', is_always_open: true }, {
-      failOnStatusCode: false
-    }).then(({ status, body }) => {
+    cy.api(
+      'PUT',
+      '/api/v1/business-hours/1',
+      { name: '', is_always_open: true },
+      {
+        failOnStatusCode: false
+      }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
-  // Name over 140 chars hits the DB check constraint and 500s.
-  it.skip('rejects a name over the length limit', () => {
-    cy.api('POST', '/api/v1/business-hours', {
-      name: 'x'.repeat(300), is_always_open: true
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+  // Historical regression: Name over 140 chars hits the DB check constraint and 500s.
+  it('rejects a name over the length limit', () => {
+    cy.api(
+      'POST',
+      '/api/v1/business-hours',
+      {
+        name: 'x'.repeat(300),
+        is_always_open: true
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
-  // Nothing validates the hours payload, so garbage clock values are stored as is.
-  it.skip('rejects malformed opening hours', () => {
-    cy.api('POST', '/api/v1/business-hours', {
-      name: `${name}-badhours`,
-      is_always_open: false,
-      hours: { Monday: { open: '25:99', close: 'nope' } }
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+  // Historical regression: Nothing validates the hours payload, so garbage clock values are stored as is.
+  it('rejects malformed opening hours', () => {
+    cy.api(
+      'POST',
+      '/api/v1/business-hours',
+      {
+        name: `${name}-badhours`,
+        is_always_open: false,
+        hours: { Monday: { open: '25:99', close: 'nope' } }
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
@@ -83,13 +104,17 @@ describe('API: business hours', () => {
     cy.api('GET', '/api/v1/business-hours').then(({ status, body }) => {
       expect(status).to.eq(200)
       const rows = body.data.results || body.data
-      expect(rows.some((b) => b.id === bhId), 'created business hours in list').to.be.true
+      expect(
+        rows.some((b) => b.id === bhId),
+        'created business hours in list'
+      ).to.be.true
     })
   })
 
   it('creates an always open entry with no hours', () => {
     cy.api('POST', '/api/v1/business-hours', {
-      name: `${name}-open`, is_always_open: true
+      name: `${name}-open`,
+      is_always_open: true
     }).then(({ status, body }) => {
       expect(status).to.eq(200)
       expect(body.data.is_always_open).to.eq(true)
@@ -105,7 +130,9 @@ describe('API: business hours', () => {
       is_always_open: false,
       hours: newHours,
       holidays: []
-    }).its('status').should('eq', 200)
+    })
+      .its('status')
+      .should('eq', 200)
 
     cy.api('GET', `/api/v1/business-hours/${bhId}`).then(({ body }) => {
       expect(body.data.name).to.eq(`${name}-renamed`)
@@ -116,26 +143,34 @@ describe('API: business hours', () => {
   })
 
   it('404s on business hours that do not exist', () => {
-    cy.api('GET', '/api/v1/business-hours/99999999', null, { failOnStatusCode: false })
-      .then(({ status, body }) => {
+    cy.api('GET', '/api/v1/business-hours/99999999', null, { failOnStatusCode: false }).then(
+      ({ status, body }) => {
         expect(status).to.eq(404)
         expect(body.error_type).to.eq('NotFoundException')
-      })
+      }
+    )
   })
 
   it('rejects a non numeric id', () => {
-    cy.api('GET', '/api/v1/business-hours/not-a-number', null, { failOnStatusCode: false })
-      .then(({ status, body }) => {
+    cy.api('GET', '/api/v1/business-hours/not-a-number', null, { failOnStatusCode: false }).then(
+      ({ status, body }) => {
         expect(status).to.eq(400)
         expect(body.error_type).to.eq('InputException')
-      })
+      }
+    )
   })
 
-  // Update of a missing row 500s instead of reporting it as not found.
-  it.skip('404s on an update of business hours that do not exist', () => {
-    cy.api('PUT', '/api/v1/business-hours/99999999', {
-      name: 'ghost', is_always_open: true
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+  // Historical regression: Update of a missing row 500s instead of reporting it as not found.
+  it('404s on an update of business hours that do not exist', () => {
+    cy.api(
+      'PUT',
+      '/api/v1/business-hours/99999999',
+      {
+        name: 'ghost',
+        is_always_open: true
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(404)
       expect(body.error_type).to.eq('NotFoundException')
     })

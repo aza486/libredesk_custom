@@ -73,7 +73,7 @@ func (m *Manager) Get(id int) (models.BusinessHours, error) {
 func (m *Manager) GetAll() ([]models.BusinessHours, error) {
 	var hours = make([]models.BusinessHours, 0)
 	if err := m.q.GetAllBusinessHours.Select(&hours); err != nil {
-		m.lo.Error("error fetching business hours", "error", err)
+		m.lo.Error("error fetching business hours", "category", dbutil.ErrorCategory(err))
 		return nil, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return hours, nil
@@ -81,10 +81,13 @@ func (m *Manager) GetAll() ([]models.BusinessHours, error) {
 
 // Create creates new business hours.
 func (m *Manager) Create(name string, description null.String, isAlwaysOpen bool, workingHrs, holidays types.JSONText) (models.BusinessHours, error) {
+	if err := validateHours(name, workingHrs, holidays); err != nil {
+		return models.BusinessHours{}, err
+	}
 	var result models.BusinessHours
 	if err := m.q.InsertBusinessHours.Get(&result, name, description, isAlwaysOpen, workingHrs, holidays); err != nil {
-		m.lo.Error("error inserting business hours", "error", err)
-		return models.BusinessHours{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
+		m.lo.Error("error inserting business hours", "category", dbutil.ErrorCategory(err))
+		return models.BusinessHours{}, dbutil.WriteError(err)
 	}
 	return result, nil
 }
@@ -95,7 +98,7 @@ func (m *Manager) Delete(id int) error {
 		if dbutil.IsForeignKeyError(err) {
 			return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 		}
-		m.lo.Error("error deleting business hours", "error", err)
+		m.lo.Error("error deleting business hours", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return nil
@@ -103,10 +106,13 @@ func (m *Manager) Delete(id int) error {
 
 // Update updates business hours by ID.
 func (m *Manager) Update(id int, name string, description null.String, isAlwaysOpen bool, workingHrs, holidays types.JSONText) (models.BusinessHours, error) {
+	if err := validateHours(name, workingHrs, holidays); err != nil {
+		return models.BusinessHours{}, err
+	}
 	var result models.BusinessHours
 	if err := m.q.UpdateBusinessHours.Get(&result, id, name, description, isAlwaysOpen, workingHrs, holidays); err != nil {
-		m.lo.Error("error updating business hours", "error", err)
-		return models.BusinessHours{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
+		m.lo.Error("error updating business hours", "category", dbutil.ErrorCategory(err))
+		return models.BusinessHours{}, dbutil.WriteError(err)
 	}
 	return result, nil
 }

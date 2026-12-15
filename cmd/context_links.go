@@ -51,7 +51,7 @@ func handleCreateContextLink(r *fastglue.Request) error {
 		contextLink = models.ContextLink{}
 	)
 	if err := r.Decode(&contextLink, "json"); err != nil {
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), err.Error(), envelope.InputError)
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), nil, envelope.InputError)
 	}
 	if err := validateContextLink(app, &contextLink); err != nil {
 		return sendErrorEnvelope(r, err)
@@ -75,7 +75,7 @@ func handleUpdateContextLink(r *fastglue.Request) error {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("globals.messages.somethingWentWrong"), nil, envelope.InputError)
 	}
 	if err := r.Decode(&contextLink, "json"); err != nil {
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), err.Error(), envelope.InputError)
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), nil, envelope.InputError)
 	}
 	if err := validateContextLink(app, &contextLink); err != nil {
 		return sendErrorEnvelope(r, err)

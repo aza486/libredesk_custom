@@ -67,7 +67,7 @@ func New(opts Opts) (*Manager, error) {
 func (m *Manager) GetAll() ([]models.ContextLink, error) {
 	var links = make([]models.ContextLink, 0)
 	if err := m.q.GetAllContextLinks.Select(&links); err != nil {
-		m.lo.Error("error fetching context links", "error", err)
+		m.lo.Error("error fetching context links", "category", dbutil.ErrorCategory(err))
 		return nil, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	m.decryptLinks(links)
@@ -80,7 +80,7 @@ func (m *Manager) Get(id int) (models.ContextLink, error) {
 		if err == sql.ErrNoRows {
 			return link, envelope.NewError(envelope.NotFoundError, m.i18n.T("globals.messages.notFound"), nil)
 		}
-		m.lo.Error("error fetching context link", "error", err)
+		m.lo.Error("error fetching context link", "category", dbutil.ErrorCategory(err))
 		return link, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	if err := m.decryptLink(&link); err != nil {
@@ -92,7 +92,7 @@ func (m *Manager) Get(id int) (models.ContextLink, error) {
 func (m *Manager) GetActive() ([]models.ContextLink, error) {
 	var links = make([]models.ContextLink, 0)
 	if err := m.q.GetActiveContextLinks.Select(&links); err != nil {
-		m.lo.Error("error fetching active context links", "error", err)
+		m.lo.Error("error fetching active context links", "category", dbutil.ErrorCategory(err))
 		return nil, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return links, nil
@@ -103,19 +103,19 @@ func (m *Manager) Create(link models.ContextLink) (models.ContextLink, error) {
 
 	encryptedSecret, err := m.encryptSecret(link.Secret)
 	if err != nil {
-		return models.ContextLink{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
+		return models.ContextLink{}, dbutil.WriteError(err)
 	}
 
 	if err := m.q.InsertContextLink.Get(&result, link.Name, link.URLTemplate, encryptedSecret, link.TokenExpirySeconds, link.IsActive); err != nil {
 		if dbutil.IsUniqueViolationError(err) {
 			return models.ContextLink{}, envelope.NewError(envelope.ConflictError, m.i18n.T("globals.messages.errorAlreadyExists"), nil)
 		}
-		m.lo.Error("error inserting context link", "error", err)
-		return models.ContextLink{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
+		m.lo.Error("error inserting context link", "category", dbutil.ErrorCategory(err))
+		return models.ContextLink{}, dbutil.WriteError(err)
 	}
 
 	if err := m.decryptLink(&result); err != nil {
-		m.lo.Error("error decrypting context link secret after creation", "id", result.ID, "error", err)
+		m.lo.Error("error decrypting context link secret after creation", "id", result.ID, "category", dbutil.ErrorCategory(err))
 	}
 	return result, nil
 }
@@ -127,32 +127,32 @@ func (m *Manager) Update(id int, link models.ContextLink) (models.ContextLink, e
 	if strings.Contains(link.Secret, stringutil.PasswordDummy) {
 		var existingSecret string
 		if err := m.q.GetContextLinkSecret.Get(&existingSecret, id); err != nil {
-			m.lo.Error("error fetching existing context link secret", "id", id, "error", err)
-			return models.ContextLink{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
+			m.lo.Error("error fetching existing context link secret", "id", id, "category", dbutil.ErrorCategory(err))
+			return models.ContextLink{}, dbutil.WriteError(err)
 		}
 		encryptedSecret = existingSecret
 	} else if !crypto.IsEncrypted(link.Secret) {
 		var err error
 		encryptedSecret, err = m.encryptSecret(link.Secret)
 		if err != nil {
-			return models.ContextLink{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
+			return models.ContextLink{}, dbutil.WriteError(err)
 		}
 	}
 
 	if err := m.q.UpdateContextLink.Get(&result, id, link.Name, link.URLTemplate, encryptedSecret, link.TokenExpirySeconds, link.IsActive); err != nil {
-		m.lo.Error("error updating context link", "error", err)
-		return models.ContextLink{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
+		m.lo.Error("error updating context link", "category", dbutil.ErrorCategory(err))
+		return models.ContextLink{}, dbutil.WriteError(err)
 	}
 
 	if err := m.decryptLink(&result); err != nil {
-		m.lo.Error("error decrypting context link secret after update", "id", result.ID, "error", err)
+		m.lo.Error("error decrypting context link secret after update", "id", result.ID, "category", dbutil.ErrorCategory(err))
 	}
 	return result, nil
 }
 
 func (m *Manager) Delete(id int) error {
 	if _, err := m.q.DeleteContextLink.Exec(id); err != nil {
-		m.lo.Error("error deleting context link", "error", err)
+		m.lo.Error("error deleting context link", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return nil
@@ -161,7 +161,7 @@ func (m *Manager) Delete(id int) error {
 func (m *Manager) Toggle(id int) (models.ContextLink, error) {
 	var result models.ContextLink
 	if err := m.q.ToggleContextLink.Get(&result, id); err != nil {
-		m.lo.Error("error toggling context link", "error", err)
+		m.lo.Error("error toggling context link", "category", dbutil.ErrorCategory(err))
 		return models.ContextLink{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return result, nil
@@ -191,7 +191,7 @@ func (m *Manager) GenerateURL(link models.ContextLink, contact convmodels.Conver
 	if strings.Contains(u, "{{token}}") && link.Secret != "" {
 		secret, err := crypto.Decrypt(link.Secret, m.encryptionKey)
 		if err != nil {
-			m.lo.Error("error decrypting context link secret", "id", link.ID, "error", err)
+			m.lo.Error("error decrypting context link secret", "id", link.ID, "category", dbutil.ErrorCategory(err))
 			return "", envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 		}
 
@@ -213,13 +213,13 @@ func (m *Manager) GenerateURL(link models.ContextLink, contact convmodels.Conver
 
 		plaintext, err := json.Marshal(payload)
 		if err != nil {
-			m.lo.Error("error marshalling token payload", "id", link.ID, "error", err)
+			m.lo.Error("error marshalling token payload", "id", link.ID, "category", dbutil.ErrorCategory(err))
 			return "", envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 		}
 
 		token, err := crypto.Encrypt(string(plaintext), secret)
 		if err != nil {
-			m.lo.Error("error encrypting token for context link", "id", link.ID, "error", err)
+			m.lo.Error("error encrypting token for context link", "id", link.ID, "category", dbutil.ErrorCategory(err))
 			return "", envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 		}
 		// Strip "enc:" prefix. External systems receive just the base64 ciphertext.
@@ -236,7 +236,7 @@ func (m *Manager) encryptSecret(secret string) (string, error) {
 	}
 	encrypted, err := crypto.Encrypt(secret, m.encryptionKey)
 	if err != nil {
-		m.lo.Error("error encrypting context link secret", "error", err)
+		m.lo.Error("error encrypting context link secret", "category", dbutil.ErrorCategory(err))
 		return "", err
 	}
 	return encrypted, nil
@@ -245,7 +245,7 @@ func (m *Manager) encryptSecret(secret string) (string, error) {
 func (m *Manager) decryptLink(link *models.ContextLink) error {
 	decrypted, err := crypto.Decrypt(link.Secret, m.encryptionKey)
 	if err != nil {
-		m.lo.Error("error decrypting context link secret", "id", link.ID, "error", err)
+		m.lo.Error("error decrypting context link secret", "id", link.ID, "category", dbutil.ErrorCategory(err))
 		return err
 	}
 	link.Secret = decrypted

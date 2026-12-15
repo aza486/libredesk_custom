@@ -17,9 +17,17 @@ describe('API: custom attributes', () => {
   })
 
   it('rejects a create with no name', () => {
-    create({
-      name: '', description: 'd', applies_to: 'conversation', key, data_type: 'text', values: []
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    create(
+      {
+        name: '',
+        description: 'd',
+        applies_to: 'conversation',
+        key,
+        data_type: 'text',
+        values: []
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
       expect(body.message).to.match(/name/i)
@@ -27,9 +35,17 @@ describe('API: custom attributes', () => {
   })
 
   it('rejects a create with no applies_to', () => {
-    create({
-      name: 'X', description: 'd', applies_to: '', key, data_type: 'text', values: []
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    create(
+      {
+        name: 'X',
+        description: 'd',
+        applies_to: '',
+        key,
+        data_type: 'text',
+        values: []
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
       expect(body.message).to.match(/applies_to/i)
@@ -37,18 +53,34 @@ describe('API: custom attributes', () => {
   })
 
   it('rejects a create with no data type', () => {
-    create({
-      name: 'X', description: 'd', applies_to: 'conversation', key, data_type: '', values: []
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    create(
+      {
+        name: 'X',
+        description: 'd',
+        applies_to: 'conversation',
+        key,
+        data_type: '',
+        values: []
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('rejects a create with no description', () => {
-    create({
-      name: 'X', description: '', applies_to: 'conversation', key, data_type: 'text', values: []
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    create(
+      {
+        name: 'X',
+        description: '',
+        applies_to: 'conversation',
+        key,
+        data_type: 'text',
+        values: []
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
       expect(body.message).to.match(/description/i)
@@ -56,9 +88,17 @@ describe('API: custom attributes', () => {
   })
 
   it('rejects a create with no key', () => {
-    create({
-      name: 'X', description: 'd', applies_to: 'conversation', key: '', data_type: 'text', values: []
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    create(
+      {
+        name: 'X',
+        description: 'd',
+        applies_to: 'conversation',
+        key: '',
+        data_type: 'text',
+        values: []
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
       expect(body.message).to.match(/key/i)
@@ -66,18 +106,30 @@ describe('API: custom attributes', () => {
   })
 
   it('rejects a key that collides with a default conversation field', () => {
-    create({
-      name: 'X', description: 'd', applies_to: 'conversation', key: 'status', data_type: 'text', values: []
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    create(
+      {
+        name: 'X',
+        description: 'd',
+        applies_to: 'conversation',
+        key: 'status',
+        data_type: 'text',
+        values: []
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
-  // An omitted values array reaches Postgres as NULL and 500s on the NOT NULL column.
-  it.skip('defaults values to an empty array when omitted', () => {
+  // Historical regression: An omitted values array reaches Postgres as NULL and 500s on the NOT NULL column.
+  it('defaults values to an empty array when omitted', () => {
     create({
-      name: 'X', description: 'd', applies_to: 'conversation', key: `${key}_noval`, data_type: 'text'
+      name: 'X',
+      description: 'd',
+      applies_to: 'conversation',
+      key: `${key}_noval`,
+      data_type: 'text'
     }).then(({ status, body }) => {
       expect(status).to.eq(200)
       expect(body.data.values).to.deep.eq([])
@@ -85,21 +137,37 @@ describe('API: custom attributes', () => {
     })
   })
 
-  // Data_type is a free-text column with no validation, so garbage is stored.
-  it.skip('rejects an unknown data type', () => {
-    create({
-      name: 'X', description: 'd', applies_to: 'conversation', key: `${key}_baddt`, data_type: 'nonsense', values: []
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+  // Historical regression: Data_type is a free-text column with no validation, so garbage is stored.
+  it('rejects an unknown data type', () => {
+    create(
+      {
+        name: 'X',
+        description: 'd',
+        applies_to: 'conversation',
+        key: `${key}_baddt`,
+        data_type: 'nonsense',
+        values: []
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
-  // Applies_to is a free-text column with no validation, so garbage is stored.
-  it.skip('rejects an unknown applies_to', () => {
-    create({
-      name: 'X', description: 'd', applies_to: 'nonsense', key: `${key}_badat`, data_type: 'text', values: []
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+  // Historical regression: Applies_to is a free-text column with no validation, so garbage is stored.
+  it('rejects an unknown applies_to', () => {
+    create(
+      {
+        name: 'X',
+        description: 'd',
+        applies_to: 'nonsense',
+        key: `${key}_badat`,
+        data_type: 'text',
+        values: []
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
@@ -179,7 +247,10 @@ describe('API: custom attributes', () => {
     cy.api('GET', '/api/v1/custom-attributes').then(({ status, body }) => {
       expect(status).to.eq(200)
       const rows = body.data.results || body.data
-      expect(rows.some((a) => a.id === attrId), 'created attribute in list').to.be.true
+      expect(
+        rows.some((a) => a.id === attrId),
+        'created attribute in list'
+      ).to.be.true
     })
   })
 
@@ -187,15 +258,29 @@ describe('API: custom attributes', () => {
     cy.api('GET', '/api/v1/custom-attributes?applies_to=contact').then(({ status, body }) => {
       expect(status).to.eq(200)
       const rows = body.data.results || body.data
-      expect(rows.every((a) => a.applies_to === 'contact'), 'only contact attributes').to.be.true
-      expect(rows.some((a) => a.id === attrId), 'conversation attribute excluded').to.be.false
+      expect(
+        rows.every((a) => a.applies_to === 'contact'),
+        'only contact attributes'
+      ).to.be.true
+      expect(
+        rows.some((a) => a.id === attrId),
+        'conversation attribute excluded'
+      ).to.be.false
     })
   })
 
   it('rejects a duplicate key for the same applies_to', () => {
-    create({
-      name: 'Api Attr Dupe', description: 'd', applies_to: 'conversation', key, data_type: 'text', values: []
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    create(
+      {
+        name: 'Api Attr Dupe',
+        description: 'd',
+        applies_to: 'conversation',
+        key,
+        data_type: 'text',
+        values: []
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
@@ -203,7 +288,12 @@ describe('API: custom attributes', () => {
 
   it('allows the same key under a different applies_to', () => {
     create({
-      name: 'Api Attr Contact', description: 'd', applies_to: 'contact', key, data_type: 'text', values: []
+      name: 'Api Attr Contact',
+      description: 'd',
+      applies_to: 'contact',
+      key,
+      data_type: 'text',
+      values: []
     }).then(({ status, body }) => {
       expect(status).to.eq(200)
       created.push(body.data.id)
@@ -222,7 +312,9 @@ describe('API: custom attributes', () => {
       values: [],
       regex: '^[0-9]+$',
       regex_hint: 'digits only'
-    }).its('status').should('eq', 200)
+    })
+      .its('status')
+      .should('eq', 200)
 
     cy.api('GET', `/api/v1/custom-attributes/${attrId}`).then(({ body }) => {
       expect(body.data.name).to.eq('Api Attr Renamed')
@@ -232,7 +324,7 @@ describe('API: custom attributes', () => {
     })
   })
 
-  // The form makes both read-only once saved; the update query never touches them.
+  // Historical regression: The form makes both read-only once saved; the update query never touches them.
   it('does not let an update change the key or the data type', () => {
     cy.api('PUT', `/api/v1/custom-attributes/${attrId}`, {
       name: 'Api Attr Renamed',
@@ -241,7 +333,9 @@ describe('API: custom attributes', () => {
       key: `${key}_moved`,
       data_type: 'date',
       values: []
-    }).its('status').should('eq', 200)
+    })
+      .its('status')
+      .should('eq', 200)
 
     cy.api('GET', `/api/v1/custom-attributes/${attrId}`).then(({ body }) => {
       expect(body.data.key).to.eq(key)
@@ -250,19 +344,21 @@ describe('API: custom attributes', () => {
   })
 
   it('404s on an attribute that does not exist', () => {
-    cy.api('GET', '/api/v1/custom-attributes/99999999', null, { failOnStatusCode: false })
-      .then(({ status, body }) => {
+    cy.api('GET', '/api/v1/custom-attributes/99999999', null, { failOnStatusCode: false }).then(
+      ({ status, body }) => {
         expect(status).to.eq(404)
         expect(body.error_type).to.eq('NotFoundException')
-      })
+      }
+    )
   })
 
   it('rejects a non-numeric id', () => {
-    cy.api('GET', '/api/v1/custom-attributes/abc', null, { failOnStatusCode: false })
-      .then(({ status, body }) => {
+    cy.api('GET', '/api/v1/custom-attributes/abc', null, { failOnStatusCode: false }).then(
+      ({ status, body }) => {
         expect(status).to.eq(400)
         expect(body.error_type).to.eq('InputException')
-      })
+      }
+    )
   })
 
   // Deleting a missing attribute returns 200, skipped until the API settles on 404 vs 200.

@@ -160,7 +160,7 @@ func New(opts Opts) (*Manager, error) {
 	go func() {
 		defer close(m.indexReady)
 		if err := m.loadIndex(); err != nil {
-			m.lo.Error("error loading embeddings index at boot", "error", err)
+			m.lo.Error("error loading embeddings index at boot", "category", dbutil.ErrorCategory(err))
 		}
 	}()
 	return m, nil
@@ -228,7 +228,7 @@ func (m *Manager) GetEmbeddingsBatch(ctx context.Context, texts []string) ([][]f
 func (m *Manager) GetPrompts() ([]models.Prompt, error) {
 	prompts := make([]models.Prompt, 0)
 	if err := m.q.GetPrompts.Select(&prompts); err != nil {
-		m.lo.Error("error fetching prompts", "error", err)
+		m.lo.Error("error fetching prompts", "category", dbutil.ErrorCategory(err))
 		return nil, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return prompts, nil
@@ -348,7 +348,7 @@ func (m *Manager) getPrompt(k string) (string, error) {
 		if err == sql.ErrNoRows {
 			return "", envelope.NewError(envelope.InputError, m.i18n.T("validation.notFoundTemplate"), nil)
 		}
-		m.lo.Error("error fetching prompt", "error", err)
+		m.lo.Error("error fetching prompt", "category", dbutil.ErrorCategory(err))
 		return "", envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return p.Content, nil

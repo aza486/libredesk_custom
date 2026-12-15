@@ -177,58 +177,8 @@
   "cypressPending": [
     {
       "file": "frontend/cypress/e2e/api/automations.cy.js",
-      "title": "rejects a create with no name",
-      "reason": "HandleCreateAutomationRule runs no validation, a nameless rule is stored happily."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/automations.cy.js",
-      "title": "rejects a create with no type",
-      "reason": "Existing skipped automation type-validation contract; no dedicated source comment or runtime reproduction. Separate application review required."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/automations.cy.js",
-      "title": "rejects a create with an unknown type",
-      "reason": "Existing skipped automation type-validation contract; no dedicated source comment or runtime reproduction. Separate application review required."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/automations.cy.js",
-      "title": "honours enabled on create",
-      "reason": "Insert-rule never passes enabled, so a rule asked to start disabled starts enabled."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/automations.cy.js",
-      "title": "fails when updating a rule that does not exist",
-      "reason": "Update-rule is an upsert on the URL id, so a PUT to a missing id silently creates it."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/automations.cy.js",
       "title": "fails when deleting a rule that does not exist",
       "reason": "Deleting a missing rule returns 200, skipped until the API settles on 404 vs 200."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/businessHours.cy.js",
-      "title": "rejects a name over the length limit",
-      "reason": "Name over 140 chars hits the DB check constraint and 500s."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/businessHours.cy.js",
-      "title": "rejects malformed opening hours",
-      "reason": "Nothing validates the hours payload, so garbage clock values are stored as is."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/businessHours.cy.js",
-      "title": "404s on an update of business hours that do not exist",
-      "reason": "Update of a missing row 500s instead of reporting it as not found."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/contacts.cy.js",
-      "title": "rejects a note on a contact that does not exist",
-      "reason": "A note on a missing contact hits the foreign key and comes back as a 500 GeneralException."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/contextLinks.cy.js",
-      "title": "404s when updating a context link that does not exist",
-      "reason": "Updating a missing row returns 500 GeneralException, not a 404."
     },
     {
       "file": "frontend/cypress/e2e/api/contextLinks.cy.js",
@@ -236,89 +186,9 @@
       "reason": "Deleting a missing context link returns 200, skipped until the API settles on 404 vs 200."
     },
     {
-      "file": "frontend/cypress/e2e/api/conversations.cy.js",
-      "title": "rejects a status change to an unknown status",
-      "reason": "Unknown status names hit the DB lookup and come back as a 500 GeneralException."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/conversations.cy.js",
-      "title": "rejects a priority change to an unknown priority",
-      "reason": "An unknown priority name is accepted with a 200 and silently changes nothing."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/conversations.cy.js",
-      "title": "rejects an agent assignee that does not exist",
-      "reason": "Assigning an agent id that does not exist comes back as a 500 GeneralException."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/conversations.cy.js",
-      "title": "rejects a malformed conversation uuid",
-      "reason": "A uuid that is not a uuid reaches the query and comes back as a 500 GeneralException."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/customAttributes.cy.js",
-      "title": "defaults values to an empty array when omitted",
-      "reason": "An omitted values array reaches Postgres as NULL and 500s on the NOT NULL column."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/customAttributes.cy.js",
-      "title": "rejects an unknown data type",
-      "reason": "Data_type is a free-text column with no validation, so garbage is stored."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/customAttributes.cy.js",
-      "title": "rejects an unknown applies_to",
-      "reason": "Applies_to is a free-text column with no validation, so garbage is stored."
-    },
-    {
       "file": "frontend/cypress/e2e/api/customAttributes.cy.js",
       "title": "404s when deleting an attribute that does not exist",
       "reason": "Deleting a missing attribute returns 200, skipped until the API settles on 404 vs 200."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/inboxes.cy.js",
-      "title": "rejects a create with an unknown channel",
-      "reason": "Unknown channel values reach the DB enum and blow up instead of being rejected."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/macros.cy.js",
-      "title": "rejects an unknown visibility",
-      "reason": "An unknown visibility reaches the macro_visibility enum insert and 500s."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/macros.cy.js",
-      "title": "rejects an unknown visible_when",
-      "reason": "An unknown visible_when reaches the macro_visible_when enum insert and 500s."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/macros.cy.js",
-      "title": "rejects a user_id that does not exist",
-      "reason": "A user_id with no matching user trips the foreign key and 500s."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/macros.cy.js",
-      "title": "rejects a name over the length limit",
-      "reason": "Name over 140 chars hits the DB check constraint and 500s."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/macros.cy.js",
-      "title": "404s on an update of a macro that does not exist",
-      "reason": "Update of a missing row 500s instead of reporting it as not found."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/roles.cy.js",
-      "title": "rejects a create with an empty name",
-      "reason": "An empty name is accepted and a nameless role is created."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/roles.cy.js",
-      "title": "rejects a create mixing known and unknown permissions",
-      "reason": "Unknown permissions are silently dropped when at least one is valid."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/roles.cy.js",
-      "title": "rejects an update that collides with another role name",
-      "reason": "Renaming onto an existing role name returns 500 GeneralException."
     },
     {
       "file": "frontend/cypress/e2e/api/settings.cy.js",
@@ -331,119 +201,14 @@
       "reason": "first_response_time and resolution_time are both NOT NULL in sla_policies, so this 500s."
     },
     {
-      "file": "frontend/cypress/e2e/api/sla.cy.js",
-      "title": "rejects a name over the length limit",
-      "reason": "Name over 140 chars hits the DB check constraint and 500s."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/sla.cy.js",
-      "title": "404s on an update of an sla that does not exist",
-      "reason": "Update of a missing row 500s instead of reporting it as not found."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/statuses.cy.js",
-      "title": "rejects a duplicate name",
-      "reason": "A duplicate status name returns 500 GeneralException."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/statuses.cy.js",
-      "title": "404s on an update to a status that does not exist",
-      "reason": "Updating a status that does not exist returns 500 GeneralException."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/statuses.cy.js",
-      "title": "404s on a delete of a status that does not exist",
-      "reason": "Deleting a status that does not exist returns 500 GeneralException."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/tags.cy.js",
-      "title": "rejects an update that collides with another tag name",
-      "reason": "Renaming onto an existing tag name returns 500 GeneralException."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/tags.cy.js",
-      "title": "404s on an update to a tag that does not exist",
-      "reason": "Updating a tag that does not exist returns 500 GeneralException."
-    },
-    {
       "file": "frontend/cypress/e2e/api/tags.cy.js",
       "title": "404s on a delete of a tag that does not exist",
       "reason": "Deleting a missing tag returns 200, skipped until the API settles on 404 vs 200."
     },
     {
       "file": "frontend/cypress/e2e/api/teams.cy.js",
-      "title": "rejects a create with an empty name",
-      "reason": "An empty name is accepted and a nameless team is created."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/teams.cy.js",
-      "title": "rejects a create with no timezone",
-      "reason": "A missing timezone is accepted and stored as an empty string."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/teams.cy.js",
-      "title": "rejects a create with an unknown timezone",
-      "reason": "Any string is accepted as a timezone, no IANA zone check."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/teams.cy.js",
-      "title": "rejects a create with an unknown conversation assignment type",
-      "reason": "An assignment type outside the enum returns 500 GeneralException."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/teams.cy.js",
-      "title": "rejects a create with an over long name",
-      "reason": "A name over the column length returns 500 GeneralException."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/teams.cy.js",
-      "title": "rejects a duplicate name",
-      "reason": "A duplicate name returns 500 GeneralException."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/teams.cy.js",
-      "title": "404s on an update to a team that does not exist",
-      "reason": "Updating a team that does not exist returns 500 GeneralException."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/teams.cy.js",
       "title": "404s on a delete of a team that does not exist",
       "reason": "Deleting a missing team returns 200, skipped until the API settles on 404 vs 200."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/templates.cy.js",
-      "title": "rejects a create with an unknown type",
-      "reason": "An unknown type reaches the template_type enum insert and 500s."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/templates.cy.js",
-      "title": "rejects a list with an unknown type",
-      "reason": "An unknown type on the list route also reaches the enum cast and 500s."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/templates.cy.js",
-      "title": "rejects a name over the length limit",
-      "reason": "Name over 140 chars hits the DB check constraint and 500s."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/templates.cy.js",
-      "title": "404s on an update of a template that does not exist",
-      "reason": "Update of a missing row 500s instead of reporting it as not found."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/templates.cy.js",
-      "title": "rejects a second default template",
-      "reason": "A second default collides with the partial unique index and 500s."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/webhooks.cy.js",
-      "title": "rejects a create with an unknown event",
-      "reason": "An event outside the webhook_event enum surfaces as a 500 GeneralException, not a 400."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/webhooks.cy.js",
-      "title": "404s when updating a webhook that does not exist",
-      "reason": "Updating a missing row returns 500 GeneralException, not a 404."
     },
     {
       "file": "frontend/cypress/e2e/api/webhooks.cy.js",

@@ -5,7 +5,6 @@ package main
 import (
 	"encoding/json"
 	"flag"
-	"io"
 	"log"
 	"net/http"
 )
@@ -93,8 +92,7 @@ func withUser(next func(http.ResponseWriter, *http.Request, User)) http.HandlerF
 		id := r.Header.Get(contactIDHeader)
 		email := r.Header.Get(contactEmailHeader)
 		verified := r.Header.Get(contactVerifiedHeader)
-		body, _ := io.ReadAll(r.Body)
-		log.Printf("%s %s external_id=%q email=%q verified=%q args=%s", r.Method, r.URL.Path, id, email, verified, body)
+		log.Print("tool request received")
 
 		if r.Header.Get(apiKeyHeader) != apiKey {
 			writeError(w, http.StatusUnauthorized, "invalid or missing "+apiKeyHeader)
@@ -124,12 +122,12 @@ func withUser(next func(http.ResponseWriter, *http.Request, User)) http.HandlerF
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	out, _ := json.Marshal(v)
-	log.Printf("-> 200 %s", out)
+	log.Print("tool response status=200")
 	w.Write(out)
 }
 
 func writeError(w http.ResponseWriter, code int, msg string) {
-	log.Printf("-> %d %s", code, msg)
+	log.Printf("tool response status=%d", code)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	json.NewEncoder(w).Encode(map[string]string{"error": msg})

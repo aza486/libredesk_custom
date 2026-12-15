@@ -11,6 +11,7 @@ import (
 	"time"
 
 	amodels "github.com/abhinavxd/libredesk/internal/auth/models"
+	"github.com/abhinavxd/libredesk/internal/dbutil"
 	"github.com/abhinavxd/libredesk/internal/envelope"
 	"github.com/abhinavxd/libredesk/internal/ssrf"
 	"github.com/abhinavxd/libredesk/internal/stringutil"
@@ -80,9 +81,13 @@ func New(cfg Config, i18n *i18n.I18n, rd *redis.Client, logger *logf.Logger, dia
 	oidcClient := newOIDCClient(dialControl)
 
 	for _, provider := range cfg.Providers {
+		if provider.ClientID == "" || provider.ClientSecret == "" {
+			logger.Error("oidc provider unavailable", "category", "invalid_credentials", "provider_id", provider.ID)
+			continue
+		}
 		oidcProv, err := oidc.NewProvider(oidc.ClientContext(context.Background(), oidcClient), provider.ProviderURL)
 		if err != nil {
-			logger.Error("error initializing oidc provider", "error", err, "provider", provider.Provider)
+			logger.Error("error initializing oidc provider", "category", dbutil.ErrorCategory(err), "provider_id", provider.ID)
 			continue
 		}
 
@@ -149,8 +154,8 @@ func newOIDCClient(dialControl ssrf.Control) *http.Client {
 func (a *Auth) TestProvider(url string) error {
 	_, err := oidc.NewProvider(oidc.ClientContext(context.Background(), a.oidcClient), url)
 	if err != nil {
-		a.logger.Error("error testing oidc provider", "provider_url", url, "error", err)
-		return envelope.NewError(envelope.GeneralError, err.Error(), nil)
+		a.logger.Error("error testing oidc provider", "category", dbutil.ErrorCategory(err))
+		return envelope.NewError(envelope.GeneralError, "Authentication provider operation failed", nil)
 	}
 	return nil
 }
@@ -164,10 +169,13 @@ func (a *Auth) Reload(cfg Config) error {
 	verifiers := make(map[int]*oidc.IDTokenVerifier)
 
 	for _, provider := range cfg.Providers {
+		if provider.ClientID == "" || provider.ClientSecret == "" {
+			return envelope.NewError(envelope.InputError, "OIDC credentials unavailable", nil)
+		}
 		oidcProv, err := oidc.NewProvider(oidc.ClientContext(context.Background(), a.oidcClient), provider.ProviderURL)
 		if err != nil {
-			a.logger.Error("error initializing oidc provider", "provider", provider.Provider, "provider_url", provider.ProviderURL, "error", err)
-			return envelope.NewError(envelope.GeneralError, err.Error(), nil)
+			a.logger.Error("error initializing oidc provider", "provider_id", provider.ID, "category", dbutil.ErrorCategory(err))
+			return envelope.NewError(envelope.GeneralError, "Authentication provider operation failed", nil)
 		}
 
 		oauthCfg := oauth2.Config{
@@ -224,7 +232,7 @@ func (a *Auth) ExchangeOIDCToken(ctx context.Context, providerID int, code strin
 
 	tk, err := oauthCfg.Exchange(ctx, code)
 	if err != nil {
-		a.logger.Error("error exchanging oidc authorization code for token, check the provider client ID / client secret (it may have expired) and redirect URL", "provider_id", providerID, "error", err)
+		a.logger.Error("error exchanging oidc authorization code for token, check the provider client ID / client secret (it may have expired) and redirect URL", "provider_id", providerID, "category", dbutil.ErrorCategory(err))
 		var retrieveErr *oauth2.RetrieveError
 		if errors.As(err, &retrieveErr) && retrieveErr.ErrorCode == "invalid_client" {
 			return "", OIDCclaim{}, ErrOIDCInvalidClient
@@ -242,16 +250,16 @@ func (a *Auth) ExchangeOIDCToken(ctx context.Context, providerID int, code strin
 	// Parse and verify ID Token payload.
 	idTk, err := verifier.Verify(ctx, rawIDTk)
 	if err != nil {
-		a.logger.Error("error verifying oidc id_token", "provider_id", providerID, "error", err)
+		a.logger.Error("error verifying oidc id_token", "provider_id", providerID, "category", dbutil.ErrorCategory(err))
 		return "", OIDCclaim{}, fmt.Errorf("error verifying ID token: %v", err)
 	}
 
 	var claims OIDCclaim
 	if err := idTk.Claims(&claims); err != nil {
-		a.logger.Error("error parsing claims from oidc id_token", "provider_id", providerID, "error", err)
+		a.logger.Error("error parsing claims from oidc id_token", "provider_id", providerID, "category", dbutil.ErrorCategory(err))
 		return "", OIDCclaim{}, errors.New("error getting user from OIDC")
 	}
-	a.logger.Debug("oidc token exchange successful", "provider_id", providerID, "email", claims.Email, "email_verified", claims.EmailVerified)
+	a.logger.Debug("oidc token exchange successful", "provider_id", providerID, "email_verified", claims.EmailVerified)
 	return rawIDTk, claims, nil
 }
 
@@ -262,7 +270,7 @@ func (a *Auth) SaveSession(user amodels.User, r *fastglue.Request) error {
 
 	sess, err := a.sess.NewSession(r, r)
 	if err != nil {
-		a.logger.Error("error creating login session", "error", err)
+		a.logger.Error("error creating login session", "category", dbutil.ErrorCategory(err))
 		return err
 	}
 
@@ -272,7 +280,7 @@ func (a *Auth) SaveSession(user amodels.User, r *fastglue.Request) error {
 		"first_name": user.FirstName,
 		"last_name":  user.LastName,
 	}); err != nil {
-		a.logger.Error("error setting login session", "error", err)
+		a.logger.Error("error setting login session", "category", dbutil.ErrorCategory(err))
 		return err
 	}
 	return nil
@@ -285,12 +293,12 @@ func (a *Auth) SetSessionValues(r *fastglue.Request, values map[string]interface
 
 	sess, err := a.sess.Acquire(r.RequestCtx, r, r)
 	if err != nil {
-		a.logger.Error("error acquiring session", "error", err)
+		a.logger.Error("error acquiring session", "category", dbutil.ErrorCategory(err))
 		return err
 	}
 
 	if err := sess.SetMulti(values); err != nil {
-		a.logger.Error("error setting session values", "error", err)
+		a.logger.Error("error setting session values", "category", dbutil.ErrorCategory(err))
 		return err
 	}
 	return nil
@@ -303,13 +311,13 @@ func (a *Auth) GetSessionValue(r *fastglue.Request, key string) (any, error) {
 
 	sess, err := a.sess.Acquire(r.RequestCtx, r, r)
 	if err != nil {
-		a.logger.Error("error acquiring session", "error", err)
+		a.logger.Error("error acquiring session", "category", dbutil.ErrorCategory(err))
 		return "", err
 	}
 
 	val, err := sess.Get(key)
 	if err != nil {
-		a.logger.Error("error fetching session value", "error", err)
+		a.logger.Error("error fetching session value", "category", dbutil.ErrorCategory(err))
 		return "", err
 	}
 	return val, nil
@@ -346,14 +354,14 @@ func (a *Auth) ValidateSession(r *fastglue.Request) (models.User, error) {
 	sess, err := a.sess.Acquire(r.RequestCtx, r, r)
 	if err != nil {
 		if err != simplesessions.ErrInvalidSession {
-			a.logger.Error("error acquiring session", "error", err)
+			a.logger.Error("error acquiring session", "category", dbutil.ErrorCategory(err))
 		}
 		return models.User{}, err
 	}
 
 	sessVals, err := sess.GetMulti("id", "email", "first_name", "last_name")
 	if err != nil {
-		a.logger.Error("error fetching session variables", "error", err)
+		a.logger.Error("error fetching session variables", "category", dbutil.ErrorCategory(err))
 		return models.User{}, err
 	}
 
@@ -379,11 +387,11 @@ func (a *Auth) DestroySession(r *fastglue.Request) error {
 
 	sess, err := a.sess.Acquire(r.RequestCtx, r, r)
 	if err != nil {
-		a.logger.Error("error acquiring session", "error", err)
+		a.logger.Error("error acquiring session", "category", dbutil.ErrorCategory(err))
 		return err
 	}
 	if err := sess.Destroy(); err != nil {
-		a.logger.Error("error clearing session", "error", err)
+		a.logger.Error("error clearing session", "category", dbutil.ErrorCategory(err))
 		return err
 	}
 	return nil

@@ -10,7 +10,6 @@ import (
 	"embed"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -115,7 +114,7 @@ func New(opts Opts) (*Manager, error) {
 func (m *Manager) GetAllCompact() ([]models.WebhookCompact, error) {
 	var webhooks = make([]models.WebhookCompact, 0)
 	if err := m.q.GetWebhooksCompact.Select(&webhooks); err != nil {
-		m.lo.Error("error fetching webhooks", "error", err)
+		m.lo.Error("error fetching webhooks", "category", dbutil.ErrorCategory(err))
 		return nil, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return webhooks, nil
@@ -125,12 +124,14 @@ func (m *Manager) GetAllCompact() ([]models.WebhookCompact, error) {
 func (m *Manager) GetAll() ([]models.Webhook, error) {
 	var webhooks = make([]models.Webhook, 0)
 	if err := m.q.GetAllWebhooks.Select(&webhooks); err != nil {
-		m.lo.Error("error fetching webhooks", "error", err)
+		m.lo.Error("error fetching webhooks", "category", dbutil.ErrorCategory(err))
 		return nil, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
 	// Decrypt secrets
-	m.decryptWebhooks(webhooks)
+	if err := m.decryptWebhooks(webhooks); err != nil {
+		return nil, err
+	}
 
 	return webhooks, nil
 }
@@ -142,7 +143,7 @@ func (m *Manager) Get(id int) (models.Webhook, error) {
 		if err == sql.ErrNoRows {
 			return webhook, envelope.NewError(envelope.NotFoundError, m.i18n.T("globals.messages.notFound"), nil)
 		}
-		m.lo.Error("error fetching webhook", "error", err)
+		m.lo.Error("error fetching webhook", "category", dbutil.ErrorCategory(err))
 		return webhook, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
@@ -161,20 +162,24 @@ func (m *Manager) Create(webhook models.Webhook) (models.Webhook, error) {
 	// Encrypt secret before storing
 	encryptedSecret, err := m.encryptSecret(webhook.Secret)
 	if err != nil {
-		return models.Webhook{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
+		return models.Webhook{}, dbutil.WriteError(err)
 	}
 
+	probe := models.Webhook{Secret: encryptedSecret}
+	if err := m.decryptWebhook(&probe); err != nil {
+		return models.Webhook{}, dbutil.WriteError(err)
+	}
 	if err := m.q.InsertWebhook.Get(&result, webhook.Name, webhook.URL, pq.Array(webhook.Events), encryptedSecret, webhook.IsActive); err != nil {
 		if dbutil.IsUniqueViolationError(err) {
 			return models.Webhook{}, envelope.NewError(envelope.ConflictError, m.i18n.T("globals.messages.errorAlreadyExists"), nil)
 		}
-		m.lo.Error("error inserting webhook", "error", err)
-		return models.Webhook{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
+		m.lo.Error("error inserting webhook", "category", dbutil.ErrorCategory(err))
+		return models.Webhook{}, dbutil.WriteError(err)
 	}
 
-	// Decrypt secret before returning (ignore errors as non-critical)
+	// Decrypt secret before returning; fail closed on corruption.
 	if err := m.decryptWebhook(&result); err != nil {
-		m.lo.Error("error decrypting webhook secret after creation", "webhook_id", result.ID, "error", err)
+		return models.Webhook{}, dbutil.WriteError(err)
 	}
 
 	return result, nil
@@ -189,8 +194,8 @@ func (m *Manager) Update(id int, webhook models.Webhook) (models.Webhook, error)
 	if strings.Contains(webhook.Secret, stringutil.PasswordDummy) {
 		var existingSecret string
 		if err := m.q.GetWebhookSecret.Get(&existingSecret, id); err != nil {
-			m.lo.Error("error fetching existing webhook secret", "id", id, "error", err)
-			return models.Webhook{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
+			m.lo.Error("error fetching existing webhook secret", "id", id, "category", dbutil.ErrorCategory(err))
+			return models.Webhook{}, dbutil.WriteError(err)
 		}
 		encryptedSecret = existingSecret
 	} else if !crypto.IsEncrypted(webhook.Secret) {
@@ -198,18 +203,22 @@ func (m *Manager) Update(id int, webhook models.Webhook) (models.Webhook, error)
 		var err error
 		encryptedSecret, err = m.encryptSecret(webhook.Secret)
 		if err != nil {
-			return models.Webhook{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
+			return models.Webhook{}, dbutil.WriteError(err)
 		}
 	}
 
+	probe := models.Webhook{Secret: encryptedSecret}
+	if err := m.decryptWebhook(&probe); err != nil {
+		return models.Webhook{}, dbutil.WriteError(err)
+	}
 	if err := m.q.UpdateWebhook.Get(&result, id, webhook.Name, webhook.URL, pq.Array(webhook.Events), encryptedSecret, webhook.IsActive); err != nil {
-		m.lo.Error("error updating webhook", "error", err)
-		return models.Webhook{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
+		m.lo.Error("error updating webhook", "category", dbutil.ErrorCategory(err))
+		return models.Webhook{}, dbutil.WriteError(err)
 	}
 
-	// Decrypt secret before returning (ignore errors as non-critical)
+	// Decrypt secret before returning; fail closed on corruption.
 	if err := m.decryptWebhook(&result); err != nil {
-		m.lo.Error("error decrypting webhook secret after update", "webhook_id", result.ID, "error", err)
+		return models.Webhook{}, dbutil.WriteError(err)
 	}
 
 	return result, nil
@@ -218,7 +227,7 @@ func (m *Manager) Update(id int, webhook models.Webhook) (models.Webhook, error)
 // Delete deletes a webhook by ID.
 func (m *Manager) Delete(id int) error {
 	if _, err := m.q.DeleteWebhook.Exec(id); err != nil {
-		m.lo.Error("error deleting webhook", "error", err)
+		m.lo.Error("error deleting webhook", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return nil
@@ -228,7 +237,7 @@ func (m *Manager) Delete(id int) error {
 func (m *Manager) Toggle(id int) (models.Webhook, error) {
 	var result models.Webhook
 	if err := m.q.ToggleWebhook.Get(&result, id); err != nil {
-		m.lo.Error("error toggling webhook", "error", err)
+		m.lo.Error("error toggling webhook", "category", dbutil.ErrorCategory(err))
 		return models.Webhook{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return result, nil
@@ -256,7 +265,7 @@ func (m *Manager) SendTestWebhook(id int) error {
 func (m *Manager) TriggerEvent(event models.WebhookEvent, data any) {
 	enriched, err := m.withInboxAccess(event, data)
 	if err != nil {
-		m.lo.Error("error enriching webhook payload", "event", event, "error", err)
+		m.lo.Error("error enriching webhook payload", "event", event, "category", dbutil.ErrorCategory(err))
 		return
 	}
 	data = enriched
@@ -281,7 +290,7 @@ func (m *Manager) TriggerEvent(event models.WebhookEvent, data any) {
 func (m *Manager) TriggerWebhook(webhookID int, event models.WebhookEvent, data any) {
 	enriched, err := m.withInboxAccess(event, data)
 	if err != nil {
-		m.lo.Error("error enriching webhook payload", "event", event, "error", err)
+		m.lo.Error("error enriching webhook payload", "event", event, "category", dbutil.ErrorCategory(err))
 		return
 	}
 	data = enriched
@@ -352,7 +361,7 @@ func (m *Manager) deliverWebhook(task DeliveryTask) {
 	if task.WebhookID > 0 {
 		webhook, err := m.Get(task.WebhookID)
 		if err != nil {
-			m.lo.Error("error fetching webhook for delivery", "webhook_id", task.WebhookID, "event", task.Event, "error", err)
+			m.lo.Error("error fetching webhook for delivery", "webhook_id", task.WebhookID, "event", task.Event, "category", dbutil.ErrorCategory(err))
 			return
 		}
 		if !webhook.IsActive {
@@ -365,7 +374,7 @@ func (m *Manager) deliverWebhook(task DeliveryTask) {
 
 	webhooks, err := m.getWebhooksByEvent(string(task.Event))
 	if err != nil {
-		m.lo.Error("error fetching webhooks for event", "event", task.Event, "error", err)
+		m.lo.Error("error fetching webhooks for event", "event", task.Event, "category", dbutil.ErrorCategory(err))
 		return
 	}
 
@@ -384,14 +393,14 @@ func (m *Manager) deliverSingleWebhook(webhook models.Webhook, task DeliveryTask
 
 	payloadBytes, err := json.Marshal(basePayload)
 	if err != nil {
-		m.lo.Error("error marshaling webhook payload", "webhook_id", webhook.ID, "event", task.Event, "error", err)
+		m.lo.Error("error marshaling webhook payload", "webhook_id", webhook.ID, "event", task.Event, "category", dbutil.ErrorCategory(err))
 		return
 	}
 
 	// Create HTTP request
 	req, err := http.NewRequest("POST", webhook.URL, bytes.NewReader(payloadBytes))
 	if err != nil {
-		m.lo.Error("error creating webhook request", "webhook_id", webhook.ID, "url", webhook.URL, "event", task.Event, "error", err)
+		m.lo.Error("error creating webhook request", "webhook_id", webhook.ID, "event", task.Event, "category", dbutil.ErrorCategory(err))
 		return
 	}
 
@@ -407,10 +416,7 @@ func (m *Manager) deliverSingleWebhook(webhook models.Webhook, task DeliveryTask
 
 	m.lo.Debug("delivering webhook",
 		"webhook_id", webhook.ID,
-		"url", webhook.URL,
 		"event", task.Event,
-		"payload", string(payloadBytes),
-		"headers", req.Header,
 	)
 
 	// Make the request
@@ -418,36 +424,30 @@ func (m *Manager) deliverSingleWebhook(webhook models.Webhook, task DeliveryTask
 	if err != nil {
 		m.lo.Error("webhook delivery failed - HTTP request error",
 			"webhook_id", webhook.ID,
-			"url", webhook.URL,
 			"event", task.Event,
-			"error", err)
+			"category", dbutil.ErrorCategory(err))
 		return
 	}
 	defer resp.Body.Close()
 
-	// Read response body
-	responseBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		m.lo.Error("error reading webhook response", "webhook_id", webhook.ID, "error", err)
-		responseBody = fmt.Appendf(nil, "Error reading response: %v", err)
+	// Drain a bounded amount for connection reuse; response content is not a
+	// business result and must never become diagnostics.
+	_, readErr := io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+	if readErr != nil {
+		m.lo.Error("error reading webhook response", "webhook_id", webhook.ID, "category", dbutil.ErrorCategory(readErr))
 	}
-
-	// Check if delivery was successful (2xx status codes)
-	success := resp.StatusCode >= 200 && resp.StatusCode < 300
+	success := resp.StatusCode >= 200 && resp.StatusCode < 300 && readErr == nil
 
 	if success {
 		m.lo.Info("webhook delivered successfully",
 			"webhook_id", webhook.ID,
 			"event", task.Event,
-			"url", webhook.URL,
 			"status_code", resp.StatusCode)
 	} else {
 		m.lo.Error("webhook delivery failed",
 			"webhook_id", webhook.ID,
 			"event", task.Event,
-			"url", webhook.URL,
-			"status_code", resp.StatusCode,
-			"response", string(responseBody))
+			"status_code", resp.StatusCode)
 	}
 }
 
@@ -466,7 +466,9 @@ func (m *Manager) getWebhooksByEvent(event string) ([]models.Webhook, error) {
 	}
 
 	// Decrypt secrets
-	m.decryptWebhooks(webhooks)
+	if err := m.decryptWebhooks(webhooks); err != nil {
+		return nil, err
+	}
 
 	return webhooks, nil
 }

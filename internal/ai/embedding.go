@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/abhinavxd/libredesk/internal/ai/models"
+	"github.com/abhinavxd/libredesk/internal/dbutil"
 	"github.com/abhinavxd/libredesk/internal/stringutil"
 	"github.com/lib/pq"
 )
@@ -172,7 +173,7 @@ func (m *Manager) Reindex(sourceType string, sourceID int, title, htmlContent st
 func (m *Manager) embedSource(ctx context.Context, sourceType string, sourceID int, title, htmlContent string) ([]indexedChunk, error) {
 	rawChunks, err := stringutil.ChunkHTMLContent(title, htmlContent, m.chunkCfg)
 	if err != nil {
-		m.lo.Error("error chunking content for embedding", "error", err, "source_type", sourceType, "source_id", sourceID)
+		m.lo.Error("error chunking content for embedding", "category", dbutil.ErrorCategory(err), "source_type", sourceType, "source_id", sourceID)
 		return nil, err
 	}
 	// Drop blank chunks: they carry no signal and the embeddings API 400s on an empty input string.
@@ -185,7 +186,7 @@ func (m *Manager) embedSource(ctx context.Context, sourceType string, sourceID i
 
 	vecs, err := m.GetEmbeddingsBatch(ctx, chunks)
 	if err != nil {
-		m.lo.Error("error generating embeddings", "error", err)
+		m.lo.Error("error generating embeddings", "category", dbutil.ErrorCategory(err))
 		return nil, err
 	}
 	indexed := make([]indexedChunk, 0, len(chunks))
@@ -205,7 +206,7 @@ func (m *Manager) embedSource(ctx context.Context, sourceType string, sourceID i
 func (m *Manager) commitEmbeddings(sourceType string, sourceIDs []int, indexed []indexedChunk) error {
 	tx, err := m.db.BeginTxx(context.Background(), &sql.TxOptions{})
 	if err != nil {
-		m.lo.Error("error beginning reindex transaction", "error", err)
+		m.lo.Error("error beginning reindex transaction", "category", dbutil.ErrorCategory(err))
 		return err
 	}
 	defer func() {
@@ -213,18 +214,18 @@ func (m *Manager) commitEmbeddings(sourceType string, sourceIDs []int, indexed [
 	}()
 
 	if _, err := tx.Stmtx(m.q.DeleteEmbeddingsBySourceIDs).Exec(sourceType, pq.Array(sourceIDs)); err != nil {
-		m.lo.Error("error clearing old embeddings", "error", err)
+		m.lo.Error("error clearing old embeddings", "category", dbutil.ErrorCategory(err))
 		return err
 	}
 	insert := tx.Stmtx(m.q.InsertEmbedding)
 	for _, c := range indexed {
 		if _, err := insert.Exec(sourceType, c.sourceID, c.chunkText, serializeEmbedding(c.vec), len(c.vec)); err != nil {
-			m.lo.Error("error inserting embedding", "error", err, "source_id", c.sourceID)
+			m.lo.Error("error inserting embedding", "category", dbutil.ErrorCategory(err), "source_id", c.sourceID)
 			return err
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		m.lo.Error("error committing reindex transaction", "error", err)
+		m.lo.Error("error committing reindex transaction", "category", dbutil.ErrorCategory(err))
 		return err
 	}
 
@@ -242,7 +243,7 @@ func (m *Manager) RemoveEmbeddings(sourceType string, sourceID int) error {
 // removeEmbeddings drops all vectors for a source from the DB and memory. Caller must hold reindexMu.
 func (m *Manager) removeEmbeddings(sourceType string, sourceID int) error {
 	if _, err := m.q.DeleteEmbeddingsBySource.Exec(sourceType, sourceID); err != nil {
-		m.lo.Error("error deleting embeddings", "error", err)
+		m.lo.Error("error deleting embeddings", "category", dbutil.ErrorCategory(err))
 		return err
 	}
 	m.index.removeSource(sourceType, sourceID)

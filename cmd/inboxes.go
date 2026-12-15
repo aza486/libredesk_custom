@@ -58,12 +58,12 @@ func handleCreateInbox(r *fastglue.Request) error {
 		inbox = imodels.Inbox{}
 	)
 	if err := r.Decode(&inbox, "json"); err != nil {
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), err.Error(), envelope.InputError)
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), nil, envelope.InputError)
 	}
 
 	// Trim whitespace from inbox fields and config.
 	if err := trimInboxFields(&inbox); err != nil {
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), err.Error(), envelope.InputError)
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), nil, envelope.InputError)
 	}
 
 	if err := validateInbox(app, inbox); err != nil {
@@ -102,12 +102,12 @@ func handleUpdateInbox(r *fastglue.Request) error {
 	}
 
 	if err := r.Decode(&inbox, "json"); err != nil {
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), err.Error(), envelope.InputError)
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), nil, envelope.InputError)
 	}
 
 	// Trim whitespace from inbox fields and config.
 	if err := trimInboxFields(&inbox); err != nil {
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), err.Error(), envelope.InputError)
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), nil, envelope.InputError)
 	}
 
 	if err := validateInbox(app, inbox); err != nil {
@@ -182,6 +182,9 @@ func handleDeleteInbox(r *fastglue.Request) error {
 
 // validateInbox validates the inbox
 func validateInbox(app *App, inbox imodels.Inbox) error {
+	if inbox.Channel != "email" && inbox.Channel != "livechat" {
+		return envelope.NewError(envelope.InputError, "Invalid channel", nil)
+	}
 	// Validate from address only for email channels.
 	if inbox.Channel == "email" {
 		if _, err := mail.ParseAddress(inbox.From); err != nil {

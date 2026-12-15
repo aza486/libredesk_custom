@@ -60,7 +60,7 @@ func New(opts Opts) (*Manager, error) {
 func (t *Manager) GetAll() ([]models.Tag, error) {
 	var tags = make([]models.Tag, 0)
 	if err := t.q.GetAllTags.Select(&tags); err != nil {
-		t.lo.Error("error fetching tags", "error", err)
+		t.lo.Error("error fetching tags", "category", dbutil.ErrorCategory(err))
 		return nil, envelope.NewError(envelope.GeneralError, t.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	filtered := make([]models.Tag, 0, len(tags))
@@ -86,8 +86,8 @@ func (t *Manager) Create(name string) (models.Tag, error) {
 		if dbutil.IsUniqueViolationError(err) {
 			return tag, envelope.NewError(envelope.ConflictError, t.i18n.T("errors.alreadyExistsTag"), nil)
 		}
-		t.lo.Error("error inserting tag", "error", err)
-		return tag, envelope.NewError(envelope.GeneralError, t.i18n.T("globals.messages.somethingWentWrong"), nil)
+		t.lo.Error("error inserting tag", "category", dbutil.ErrorCategory(err))
+		return tag, dbutil.WriteError(err)
 	}
 	return tag, nil
 }
@@ -114,7 +114,7 @@ func (t *Manager) Delete(id int) error {
 		)
 	}
 	if _, err := tx.Stmtx(t.q.DeleteTag).Exec(id); err != nil {
-		t.lo.Error("error deleting tag", "error", err)
+		t.lo.Error("error deleting tag", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, t.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return tx.Commit()
@@ -131,8 +131,8 @@ func (t *Manager) Update(id int, name string) (models.Tag, error) {
 		return models.Tag{}, err
 	}
 	var existing string
-	if err := tx.Get(&existing, `SELECT name FROM tags WHERE id=$1 FOR UPDATE`, id); err != nil && err != sql.ErrNoRows {
-		return models.Tag{}, err
+	if err := tx.Get(&existing, `SELECT name FROM tags WHERE id=$1 FOR UPDATE`, id); err != nil {
+		return models.Tag{}, dbutil.WriteError(err)
 	}
 	if IsReservedDefinition(id, existing) || IsReservedDefinition(0, name) {
 		return models.Tag{},
@@ -144,8 +144,8 @@ func (t *Manager) Update(id int, name string) (models.Tag, error) {
 	}
 	var tag models.Tag
 	if err := tx.Stmtx(t.q.UpdateTag).Get(&tag, id, name); err != nil {
-		t.lo.Error("error updating tag", "error", err)
-		return tag, envelope.NewError(envelope.GeneralError, t.i18n.T("globals.messages.somethingWentWrong"), nil)
+		t.lo.Error("error updating tag", "category", dbutil.ErrorCategory(err))
+		return tag, dbutil.WriteError(err)
 	}
 	return tag, tx.Commit()
 }

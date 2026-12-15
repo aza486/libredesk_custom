@@ -10,6 +10,7 @@ import (
 
 	realip "github.com/ferluci/fast-realip"
 
+	"github.com/abhinavxd/libredesk/internal/dbutil"
 	"github.com/abhinavxd/libredesk/internal/httputil"
 	"github.com/abhinavxd/libredesk/internal/inbox/channel/livechat"
 	"github.com/fasthttp/websocket"
@@ -145,7 +146,7 @@ func handleWidgetWS(r *fastglue.Request) error {
 
 			var msg WidgetMessage
 			if err := conn.ReadJSON(&msg); err != nil {
-				app.lo.Debug("widget websocket connection closed", "error", err)
+				app.lo.Debug("widget websocket connection closed", "category", dbutil.ErrorCategory(err))
 				break
 			}
 
@@ -160,7 +161,7 @@ func handleWidgetWS(r *fastglue.Request) error {
 
 				joinedClient, joinedLiveChat, joinedInboxUUID, joinedUserID, err := handleInboxJoin(app, sc, msg.Data, msg.Token, clientIP)
 				if err != nil {
-					app.lo.Error("error handling widget join", "error", err)
+					app.lo.Error("error handling widget join", "category", dbutil.ErrorCategory(err))
 					sendWidgetError(sc, "Failed to join conversation")
 					continue
 				}
@@ -190,19 +191,19 @@ func handleWidgetWS(r *fastglue.Request) error {
 				if userID > 0 {
 					wasOffline, err := app.user.UpdateLastActive(userID)
 					if err != nil {
-						app.lo.Error("error updating user last active timestamp", "user_id", userID, "error", err)
+						app.lo.Error("error updating user last active timestamp", "user_id", userID, "category", dbutil.ErrorCategory(err))
 					} else if wasOffline {
 						app.conversation.BroadcastContactUpdate(userID, map[string]any{"availability_status": "online"})
 					}
 				}
 
 				if err := sc.WriteJSON(WidgetMessage{Type: WidgetMsgTypePong}); err != nil {
-					app.lo.Error("error writing pong to widget client", "error", err)
+					app.lo.Error("error writing pong to widget client", "category", dbutil.ErrorCategory(err))
 				}
 			}
 		}
 	}); err != nil {
-		app.lo.Error("error upgrading widget websocket connection", "error", err)
+		app.lo.Error("error upgrading widget websocket connection", "category", dbutil.ErrorCategory(err))
 	}
 	return nil
 }
@@ -264,12 +265,12 @@ func handleInboxJoin(app *App, sc *safeConn, data json.RawMessage, token, client
 	go func() {
 		defer func() {
 			if rec := recover(); rec != nil {
-				app.lo.Error("panic in widget ws forwarder", "panic", rec)
+				app.lo.Error("panic in widget ws forwarder", "category", "panic_recovered")
 			}
 		}()
 		for msgData := range client.Channel {
 			if err := sc.WriteMessage(websocket.TextMessage, msgData); err != nil {
-				app.lo.Error("error forwarding message to widget client", "error", err)
+				app.lo.Error("error forwarding message to widget client", "category", dbutil.ErrorCategory(err))
 				return
 			}
 		}

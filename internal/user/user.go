@@ -150,7 +150,7 @@ func (u *Manager) VerifyPassword(email string, password []byte) (models.User, er
 		if errors.Is(err, sql.ErrNoRows) {
 			return user, envelope.NewError(envelope.InputError, u.i18n.T("user.invalidEmailPassword"), nil)
 		}
-		u.lo.Error("error fetching user from db", "error", err)
+		u.lo.Error("error fetching user from db", "category", dbutil.ErrorCategory(err))
 		return user, envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	if err := u.verifyPassword(password, user.Password.String); err != nil {
@@ -163,7 +163,7 @@ func (u *Manager) VerifyPassword(email string, password []byte) (models.User, er
 func (u *Manager) GetAllUsers(page, pageSize int, userTypes []string, order, orderBy string, filtersJSON, location string, viewers ...models.User) ([]models.UserCompact, error) {
 	query, qArgs, err := u.makeUserListQuery(page, pageSize, userTypes, order, orderBy, filtersJSON, location)
 	if err != nil {
-		u.lo.Error("error creating user list query", "error", err)
+		u.lo.Error("error creating user list query", "category", dbutil.ErrorCategory(err))
 		return nil, envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
@@ -176,7 +176,7 @@ func (u *Manager) GetAllUsers(page, pageSize int, userTypes []string, order, ord
 		ReadOnly: true,
 	})
 	if err != nil {
-		u.lo.Error("error starting read-only transaction", "error", err)
+		u.lo.Error("error starting read-only transaction", "category", dbutil.ErrorCategory(err))
 		return nil, envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	defer tx.Rollback()
@@ -184,7 +184,7 @@ func (u *Manager) GetAllUsers(page, pageSize int, userTypes []string, order, ord
 	// Execute query
 	var users = make([]models.UserCompact, 0)
 	if err := tx.Select(&users, query, qArgs...); err != nil {
-		u.lo.Error("error fetching users", "error", err)
+		u.lo.Error("error fetching users", "category", dbutil.ErrorCategory(err))
 		return nil, envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
@@ -202,7 +202,7 @@ func (u *Manager) Get(id int, email string, userType []string) (models.User, err
 		if errors.Is(err, sql.ErrNoRows) {
 			return user, envelope.NewError(envelope.NotFoundError, u.i18n.T("validation.notFoundUser"), nil)
 		}
-		u.lo.Error("error fetching user from db", "error", err)
+		u.lo.Error("error fetching user from db", "category", dbutil.ErrorCategory(err))
 		return user, envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return user, nil
@@ -224,7 +224,7 @@ func (u *Manager) GetContactByExternalID(externalUserID string) (models.User, er
 		if err == sql.ErrNoRows {
 			return user, envelope.NewError(envelope.NotFoundError, u.i18n.T("validation.notFoundUser"), nil)
 		}
-		u.lo.Error("error fetching user by external ID", "external_user_id", externalUserID, "error", err)
+		u.lo.Error("error fetching user by external ID", "category", dbutil.ErrorCategory(err))
 		return user, envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return user, nil
@@ -237,7 +237,7 @@ func (u *Manager) GetContactByEmail(email string) (models.User, error) {
 		if err == sql.ErrNoRows {
 			return user, envelope.NewError(envelope.NotFoundError, u.i18n.T("validation.notFoundUser"), nil)
 		}
-		u.lo.Error("error fetching contact by email", "email", email, "error", err)
+		u.lo.Error("error fetching contact by email", "category", dbutil.ErrorCategory(err))
 		return user, envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return user, nil
@@ -250,7 +250,7 @@ func (u *Manager) GetContactByEmailWithoutExtID(email string) (models.User, erro
 		if err == sql.ErrNoRows {
 			return user, envelope.NewError(envelope.NotFoundError, u.i18n.T("validation.notFoundUser"), nil)
 		}
-		u.lo.Error("error fetching contact by email without ext_id", "email", email, "error", err)
+		u.lo.Error("error fetching contact by email without ext_id", "category", dbutil.ErrorCategory(err))
 		return user, envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return user, nil
@@ -260,7 +260,7 @@ func (u *Manager) GetContactByEmailWithoutExtID(email string) (models.User, erro
 func (u *Manager) IsEmailBlocked(email string) (bool, error) {
 	var blocked bool
 	if err := u.q.IsEmailBlocked.Get(&blocked, email); err != nil {
-		u.lo.Error("error checking if email is blocked", "email", email, "error", err)
+		u.lo.Error("error checking if email is blocked", "category", dbutil.ErrorCategory(err))
 		return false, fmt.Errorf("checking if email is blocked: %w", err)
 	}
 	return blocked, nil
@@ -273,7 +273,7 @@ func (u *Manager) GetVisitorByEmail(email string) (models.User, error) {
 		if err == sql.ErrNoRows {
 			return user, envelope.NewError(envelope.NotFoundError, u.i18n.T("validation.notFoundUser"), nil)
 		}
-		u.lo.Error("error fetching visitor by email", "email", email, "error", err)
+		u.lo.Error("error fetching visitor by email", "category", dbutil.ErrorCategory(err))
 		return user, envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return user, nil
@@ -282,7 +282,7 @@ func (u *Manager) GetVisitorByEmail(email string) (models.User, error) {
 // UpgradeVisitorToContact changes a visitor's type to contact.
 func (u *Manager) UpgradeVisitorToContact(visitorID int) error {
 	if _, err := u.q.UpgradeVisitorToContact.Exec(visitorID); err != nil {
-		u.lo.Error("error upgrading visitor to contact", "visitor_id", visitorID, "error", err)
+		u.lo.Error("error upgrading visitor to contact", "visitor_id", visitorID, "category", dbutil.ErrorCategory(err))
 		return fmt.Errorf("upgrading visitor to contact: %w", err)
 	}
 	return nil
@@ -292,7 +292,7 @@ func (u *Manager) UpgradeVisitorToContact(visitorID int) error {
 func (u *Manager) SetExternalUserID(id int, externalUserID string) (bool, error) {
 	res, err := u.q.SetExternalUserID.Exec(id, externalUserID)
 	if err != nil {
-		u.lo.Error("error setting external user ID", "id", id, "external_user_id", externalUserID, "error", err)
+		u.lo.Error("error setting external user ID", "id", id, "category", dbutil.ErrorCategory(err))
 		return false, fmt.Errorf("setting external user ID: %w", err)
 	}
 	rows, err := res.RowsAffected()
@@ -305,7 +305,7 @@ func (u *Manager) SetExternalUserID(id int, externalUserID string) (bool, error)
 // UpdateAvatar updates the user avatar.
 func (u *Manager) UpdateAvatar(id int, path string) error {
 	if _, err := u.q.UpdateAvatar.Exec(id, null.NewString(path, path != "")); err != nil {
-		u.lo.Error("error updating user avatar", "error", err)
+		u.lo.Error("error updating user avatar", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return nil
@@ -314,7 +314,7 @@ func (u *Manager) UpdateAvatar(id int, path string) error {
 // UpdateLastLoginAt updates the last login timestamp of an user.
 func (u *Manager) UpdateLastLoginAt(id int) error {
 	if _, err := u.q.UpdateLastLoginAt.Exec(id); err != nil {
-		u.lo.Error("error updating user last login at", "error", err)
+		u.lo.Error("error updating user last login at", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return nil
@@ -324,11 +324,11 @@ func (u *Manager) UpdateLastLoginAt(id int) error {
 func (u *Manager) SetResetPasswordToken(id int) (string, error) {
 	token, err := stringutil.RandomAlphanumeric(32)
 	if err != nil {
-		u.lo.Error("error generating reset password token", "error", err)
+		u.lo.Error("error generating reset password token", "category", dbutil.ErrorCategory(err))
 		return "", envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	if _, err := u.q.SetResetPasswordToken.Exec(id, token); err != nil {
-		u.lo.Error("error setting reset password token", "error", err)
+		u.lo.Error("error setting reset password token", "category", dbutil.ErrorCategory(err))
 		return "", envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return token, nil
@@ -341,7 +341,7 @@ func (u *Manager) ResetPassword(token, password string) (int, error) {
 	}
 	passwordHash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
-		u.lo.Error("error generating bcrypt password", "error", err)
+		u.lo.Error("error generating bcrypt password", "category", dbutil.ErrorCategory(err))
 		return 0, envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	var id int
@@ -349,7 +349,7 @@ func (u *Manager) ResetPassword(token, password string) (int, error) {
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, envelope.NewError(envelope.InputError, u.i18n.T("user.resetPasswordTokenExpired"), nil)
 		}
-		u.lo.Error("error setting new password", "error", err)
+		u.lo.Error("error setting new password", "category", dbutil.ErrorCategory(err))
 		return 0, envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return id, nil
@@ -358,7 +358,7 @@ func (u *Manager) ResetPassword(token, password string) (int, error) {
 // UpdateAvailability updates the availability status of an user.
 func (u *Manager) UpdateAvailability(id int, status string) error {
 	if _, err := u.q.UpdateAvailability.Exec(id, status); err != nil {
-		u.lo.Error("error updating user availability", "error", err)
+		u.lo.Error("error updating user availability", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return nil
@@ -375,7 +375,7 @@ func (u *Manager) UpdateLastActive(id int) (wasOffline bool, err error) {
 	}
 
 	if err := u.q.UpdateLastActiveAt.Get(&wasOffline, id); err != nil {
-		u.lo.Error("error updating user last active at", "error", err)
+		u.lo.Error("error updating user last active at", "category", dbutil.ErrorCategory(err))
 		return false, fmt.Errorf("updating user last active at: %w", err)
 	}
 
@@ -399,7 +399,7 @@ func (u *Manager) IsOffline(id int) bool {
 func (u *Manager) SaveCustomAttributes(id int, customAttributes map[string]any, replace bool) error {
 	jsonb, err := json.Marshal(customAttributes)
 	if err != nil {
-		u.lo.Error("error marshalling custom attributes", "error", err)
+		u.lo.Error("error marshalling custom attributes", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	var execErr error
@@ -409,7 +409,7 @@ func (u *Manager) SaveCustomAttributes(id int, customAttributes map[string]any, 
 		_, execErr = u.q.UpsertCustomAttributes.Exec(id, jsonb)
 	}
 	if execErr != nil {
-		u.lo.Error("error saving custom attributes", "error", execErr)
+		u.lo.Error("error saving custom attributes", "category", dbutil.ErrorCategory(execErr))
 		return envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return nil
@@ -421,7 +421,7 @@ func (u *Manager) ToggleEnabled(id int, typ string, enabled bool) error {
 		if ownerErr := personalOwnerError(err); ownerErr != nil {
 			return ownerErr
 		}
-		u.lo.Error("error toggling user enabled status", "error", err)
+		u.lo.Error("error toggling user enabled status", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return nil
@@ -432,20 +432,20 @@ func (u *Manager) GenerateAPIKey(userID int) (string, string, error) {
 	// Generate API key (32 characters)
 	apiKey, err := stringutil.RandomAlphanumeric(32)
 	if err != nil {
-		u.lo.Error("error generating API key", "error", err, "user_id", userID)
+		u.lo.Error("error generating API key", "category", dbutil.ErrorCategory(err), "user_id", userID)
 		return "", "", envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
 	// Generate API secret (64 characters)
 	apiSecret, err := stringutil.RandomAlphanumeric(64)
 	if err != nil {
-		u.lo.Error("error generating API secret", "error", err, "user_id", userID)
+		u.lo.Error("error generating API secret", "category", dbutil.ErrorCategory(err), "user_id", userID)
 		return "", "", envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
 	// Update user with API key.
 	if _, err := u.q.SetAPIKey.Exec(userID, apiKey, hashAPISecret(apiSecret)); err != nil {
-		u.lo.Error("error saving API key", "error", err, "user_id", userID)
+		u.lo.Error("error saving API key", "category", dbutil.ErrorCategory(err), "user_id", userID)
 		return "", "", envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
@@ -472,7 +472,7 @@ func (u *Manager) ValidateAPIKey(apiKey, apiSecret string) (models.User, error) 
 		}
 		// Matching on storedHash keeps a rotation that landed meanwhile from being overwritten.
 		if _, err := u.q.UpdateAPISecretHash.Exec(user.ID, storedHash, hashAPISecret(apiSecret)); err != nil {
-			u.lo.Error("failed to upgrade API secret hash", "error", err, "user_id", user.ID)
+			u.lo.Error("failed to upgrade API secret hash", "category", dbutil.ErrorCategory(err), "user_id", user.ID)
 		}
 	} else if subtle.ConstantTimeCompare([]byte(storedHash), []byte(hashAPISecret(apiSecret))) != 1 {
 		return user, envelope.NewError(envelope.UnauthorizedError, u.i18n.T("validation.invalidCredential"), nil)
@@ -480,7 +480,7 @@ func (u *Manager) ValidateAPIKey(apiKey, apiSecret string) (models.User, error) 
 
 	// Update last used timestamp.
 	if _, err := u.q.UpdateAPIKeyLastUsed.Exec(user.ID); err != nil {
-		u.lo.Error("failed to update API key last used timestamp", "error", err, "user_id", user.ID)
+		u.lo.Error("failed to update API key last used timestamp", "category", dbutil.ErrorCategory(err), "user_id", user.ID)
 	}
 
 	return user, nil
@@ -489,7 +489,7 @@ func (u *Manager) ValidateAPIKey(apiKey, apiSecret string) (models.User, error) 
 // RevokeAPIKey deactivates the API key for a user
 func (u *Manager) RevokeAPIKey(userID int) error {
 	if _, err := u.q.RevokeAPIKey.Exec(userID); err != nil {
-		u.lo.Error("error revoking API key", "error", err, "user_id", userID)
+		u.lo.Error("error revoking API key", "category", dbutil.ErrorCategory(err), "user_id", userID)
 		return envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return nil
@@ -498,7 +498,7 @@ func (u *Manager) RevokeAPIKey(userID int) error {
 // MergeVisitorToContact transfers conversations from visitor to contact and deletes the visitor.
 func (u *Manager) MergeVisitorToContact(visitorID, contactID int) error {
 	if _, err := u.q.MergeVisitorToContact.Exec(visitorID, contactID); err != nil {
-		u.lo.Error("error merging visitor to contact", "visitor_id", visitorID, "contact_id", contactID, "error", err)
+		u.lo.Error("error merging visitor to contact", "visitor_id", visitorID, "contact_id", contactID, "category", dbutil.ErrorCategory(err))
 		return fmt.Errorf("merging visitor to contact: %w", err)
 	}
 	return nil
@@ -507,7 +507,7 @@ func (u *Manager) MergeVisitorToContact(visitorID, contactID int) error {
 func (u *Manager) GetUserIDsByRole(roleID int) ([]int, error) {
 	var ids []int
 	if err := u.q.GetUserIDsByRole.Select(&ids, roleID); err != nil {
-		u.lo.Error("error fetching user ids by role", "role_id", roleID, "error", err)
+		u.lo.Error("error fetching user ids by role", "role_id", roleID, "category", dbutil.ErrorCategory(err))
 		return nil, err
 	}
 	return ids, nil
@@ -517,7 +517,7 @@ func (u *Manager) GetUserIDsByRole(roleID int) ([]int, error) {
 func (u *Manager) GetEnabledAgentIDsByRoleName(roleName string) ([]int, error) {
 	var ids []int
 	if err := u.q.GetEnabledAgentIDsByRoleName.Select(&ids, roleName); err != nil {
-		u.lo.Error("error fetching agents by role", "role", roleName, "error", err)
+		u.lo.Error("error fetching agents by role", "category", dbutil.ErrorCategory(err))
 		return nil, err
 	}
 	return ids, nil
@@ -643,7 +643,7 @@ func (u *Manager) makeUserListQuery(page, pageSize int, userTypes []string, orde
 // verifyPassword compares the provided password with the stored password hash.
 func (u *Manager) verifyPassword(pwd []byte, pwdHash string) error {
 	if err := bcrypt.CompareHashAndPassword([]byte(pwdHash), pwd); err != nil {
-		u.lo.Error("error verifying password", "error", err)
+		u.lo.Error("error verifying password", "category", dbutil.ErrorCategory(err))
 		return fmt.Errorf("error verifying password: %w", err)
 	}
 	return nil
@@ -654,7 +654,7 @@ func (u *Manager) generatePassword() ([]byte, error) {
 	password, _ := stringutil.RandomAlphanumeric(70)
 	bytes, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
-		u.lo.Error("error generating bcrypt password", "error", err)
+		u.lo.Error("error generating bcrypt password", "category", dbutil.ErrorCategory(err))
 		return nil, fmt.Errorf("generating bcrypt password: %w", err)
 	}
 	return bytes, nil

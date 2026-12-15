@@ -2,7 +2,6 @@ package importer
 
 import (
 	"context"
-	"fmt"
 	"sync"
 	"time"
 
@@ -79,9 +78,10 @@ func (i *Importer) Submit(namespace string, fn func() error) error {
 			// Recover from panics
 			if r := recover(); r != nil {
 				i.mu.Lock()
-				status.Logs = append(status.Logs, fmt.Sprintf("Panic: %v", r))
+				status.Logs = append(status.Logs, "Import failed: panic_recovered")
+				status.Errors++
 				i.mu.Unlock()
-				i.lo.Error("import job panicked", "namespace", namespace, "panic", r)
+				i.lo.Error("import job panicked", "namespace", namespace, "category", "panic_recovered")
 			}
 
 			i.mu.Lock()
@@ -95,9 +95,10 @@ func (i *Importer) Submit(namespace string, fn func() error) error {
 
 		if err := fn(); err != nil {
 			i.mu.Lock()
-			status.Logs = append(status.Logs, fmt.Sprintf("Error: %v", err))
+			status.Logs = append(status.Logs, "Import failed: operation_failed")
+			status.Errors++
 			i.mu.Unlock()
-			i.lo.Error("import job failed", "namespace", namespace, "error", err)
+			i.lo.Error("import job failed", "namespace", namespace, "category", "operation_failed")
 		}
 	}()
 
@@ -115,7 +116,9 @@ func (i *Importer) GetStatus(namespace string) (*Job, error) {
 			i.i18n.T("validation.notFoundImport"), nil)
 	}
 
-	return status, nil
+	snapshot := *status
+	snapshot.Logs = append([]string(nil), status.Logs...)
+	return &snapshot, nil
 }
 
 // AddLog appends a log message to the job status.

@@ -47,6 +47,7 @@ type ConversationTask struct {
 }
 
 type Engine struct {
+	db                *sqlx.DB
 	rules             []models.Rule
 	rulesMu           sync.RWMutex
 	q                 queries
@@ -93,6 +94,7 @@ func New(opt Opts) (*Engine, error) {
 		q queries
 		e = &Engine{
 			lo:        opt.Lo,
+			db:        opt.DB,
 			i18n:      opt.I18n,
 			taskQueue: make(chan ConversationTask, MaxQueueSize),
 		}
@@ -188,7 +190,7 @@ func (e *Engine) Close() {
 func (e *Engine) GetAllRules(typ []byte) ([]models.RuleRecord, error) {
 	var rules = make([]models.RuleRecord, 0)
 	if err := e.q.GetAll.Select(&rules, typ); err != nil {
-		e.lo.Error("error fetching rules", "error", err)
+		e.lo.Error("error fetching rules", "category", dbutil.ErrorCategory(err))
 		return rules, envelope.NewError(envelope.GeneralError, e.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return rules, nil
@@ -201,7 +203,7 @@ func (e *Engine) GetRule(id int) (models.RuleRecord, error) {
 		if err == sql.ErrNoRows {
 			return rule, envelope.NewError(envelope.InputError, e.i18n.T("validation.notFoundRule"), nil)
 		}
-		e.lo.Error("error fetching rule", "error", err)
+		e.lo.Error("error fetching rule", "category", dbutil.ErrorCategory(err))
 		return rule, envelope.NewError(envelope.GeneralError, e.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return rule, nil
@@ -209,24 +211,45 @@ func (e *Engine) GetRule(id int) (models.RuleRecord, error) {
 
 // ToggleRule toggles the active status of a rule by ID.
 func (e *Engine) ToggleRule(id int) (models.RuleRecord, error) {
-	var result models.RuleRecord
-	if err := e.q.ToggleRule.Get(&result, id); err != nil {
-		e.lo.Error("error toggling rule", "error", err)
-		return models.RuleRecord{}, envelope.NewError(envelope.GeneralError, e.i18n.T("globals.messages.somethingWentWrong"), nil)
+	tx, err := e.db.Beginx()
+	if err != nil {
+		return models.RuleRecord{}, dbutil.WriteError(err)
 	}
-	// Reload rules.
+	defer tx.Rollback()
+	var current models.RuleRecord
+	if err := tx.Get(&current, `SELECT id,name,type,events,rules,enabled FROM automation_rules WHERE id=$1 FOR UPDATE`, id); err != nil {
+		return models.RuleRecord{}, dbutil.WriteError(err)
+	}
+	if !current.Enabled {
+		if err := validateRuleRecord(current); err != nil {
+			return models.RuleRecord{}, err
+		}
+	}
+	var result models.RuleRecord
+	if err := tx.Stmtx(e.q.ToggleRule).Get(&result, id); err != nil {
+		return models.RuleRecord{}, dbutil.WriteError(err)
+	}
+	if err := tx.Commit(); err != nil {
+		return models.RuleRecord{}, dbutil.WriteError(err)
+	}
 	e.ReloadRules()
 	return result, nil
 }
 
 // UpdateRule updates an existing rule.
 func (e *Engine) UpdateRule(id int, rule models.RuleRecord) (models.RuleRecord, error) {
+	if err := validateRuleRecord(rule); err != nil {
+		return models.RuleRecord{}, err
+	}
 	if rule.Events == nil {
 		rule.Events = pq.StringArray{}
 	}
 	var result models.RuleRecord
 	if err := e.q.UpdateRule.Get(&result, id, rule.Name, rule.Description, rule.Type, rule.Events, rule.Rules, rule.Enabled); err != nil {
-		e.lo.Error("error updating rule", "error", err)
+		if err == sql.ErrNoRows {
+			return models.RuleRecord{}, envelope.NewError(envelope.NotFoundError, "Automation rule not found", nil)
+		}
+		e.lo.Error("error updating rule", "category", dbutil.ErrorCategory(err))
 		return models.RuleRecord{}, envelope.NewError(envelope.GeneralError, e.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	// Reload rules.
@@ -236,13 +259,16 @@ func (e *Engine) UpdateRule(id int, rule models.RuleRecord) (models.RuleRecord, 
 
 // CreateRule creates a new rule.
 func (e *Engine) CreateRule(rule models.RuleRecord) (models.RuleRecord, error) {
+	if err := validateRuleRecord(rule); err != nil {
+		return models.RuleRecord{}, err
+	}
 	if rule.Events == nil {
 		rule.Events = pq.StringArray{}
 	}
 	var result models.RuleRecord
-	if err := e.q.InsertRule.Get(&result, rule.Name, rule.Description, rule.Type, rule.Events, rule.Rules); err != nil {
-		e.lo.Error("error creating rule", "error", err)
-		return models.RuleRecord{}, envelope.NewError(envelope.GeneralError, e.i18n.T("globals.messages.somethingWentWrong"), nil)
+	if err := e.q.InsertRule.Get(&result, rule.Name, rule.Description, rule.Type, rule.Events, rule.Rules, rule.Enabled); err != nil {
+		e.lo.Error("error creating rule", "category", dbutil.ErrorCategory(err))
+		return models.RuleRecord{}, dbutil.WriteError(err)
 	}
 	// Reload rules.
 	e.ReloadRules()
@@ -252,7 +278,7 @@ func (e *Engine) CreateRule(rule models.RuleRecord) (models.RuleRecord, error) {
 // DeleteRule deletes a rule by ID.
 func (e *Engine) DeleteRule(id int) error {
 	if _, err := e.q.DeleteRule.Exec(id); err != nil {
-		e.lo.Error("error deleting rule", "error", err)
+		e.lo.Error("error deleting rule", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, e.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	// Reload rules.
@@ -262,13 +288,32 @@ func (e *Engine) DeleteRule(id int) error {
 
 // UpdateRuleWeights updates the weights of the automation rules.
 func (e *Engine) UpdateRuleWeights(weights map[int]int) error {
-	for id, weight := range weights {
-		if _, err := e.q.UpdateRuleWeight.Exec(id, weight); err != nil {
-			e.lo.Error("error updating rule weight", "error", err)
-			return envelope.NewError(envelope.GeneralError, e.i18n.T("globals.messages.somethingWentWrong"), nil)
+	for id := range weights {
+		if id <= 0 {
+			return envelope.NewError(envelope.InputError, "Invalid rule ID", nil)
 		}
 	}
-	// Reload rules.
+	tx, err := e.db.Beginx()
+	if err != nil {
+		return dbutil.WriteError(err)
+	}
+	defer tx.Rollback()
+	for id, weight := range weights {
+		result, err := tx.Stmtx(e.q.UpdateRuleWeight).Exec(id, weight)
+		if err != nil {
+			return dbutil.WriteError(err)
+		}
+		affected, err := result.RowsAffected()
+		if err != nil {
+			return dbutil.WriteError(err)
+		}
+		if affected != 1 {
+			return envelope.NewError(envelope.NotFoundError, "Automation rule not found", nil)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return dbutil.WriteError(err)
+	}
 	e.ReloadRules()
 	return nil
 }
@@ -276,7 +321,7 @@ func (e *Engine) UpdateRuleWeights(weights map[int]int) error {
 // UpdateRuleExecutionMode updates the execution mode for a type of rule.
 func (e *Engine) UpdateRuleExecutionMode(ruleType, mode string) error {
 	if _, err := e.q.UpdateRuleExecutionMode.Exec(ruleType, mode); err != nil {
-		e.lo.Error("error updating rule execution mode", "error", err)
+		e.lo.Error("error updating rule execution mode", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, e.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	// Reload rules.
@@ -334,7 +379,7 @@ func (e *Engine) EvaluateConversationUpdateRules(conversation cmodels.Conversati
 func (e *Engine) EvaluateConversationUpdateRulesByID(conversationID int, conversationUUID, eventType string, actor umodels.User) {
 	conversation, err := e.conversationStore.GetConversation(conversationID, conversationUUID, "")
 	if err != nil {
-		e.lo.Error("error fetching conversation", "conversation_id", conversationID, "error", err)
+		e.lo.Error("error fetching conversation", "conversation_id", conversationID, "category", dbutil.ErrorCategory(err))
 		return
 	}
 	e.EvaluateConversationUpdateRules(conversation, eventType, nil, actor)
@@ -368,7 +413,7 @@ func (e *Engine) handleTimeTrigger() {
 	thirtyDaysAgo := time.Now().Add(-30 * 24 * time.Hour)
 	conversations, err := e.conversationStore.GetConversationsCreatedAfter(thirtyDaysAgo)
 	if err != nil {
-		e.lo.Error("error fetching conversations for time trigger", "error", err)
+		e.lo.Error("error fetching conversations for time trigger", "category", dbutil.ErrorCategory(err))
 		return
 	}
 	rules := e.filterRulesByType(models.RuleTypeTimeTrigger, "")
@@ -381,7 +426,7 @@ func (e *Engine) handleTimeTrigger() {
 		// Fetch entire conversation.
 		conversation, err := e.conversationStore.GetConversation(0, c.UUID, "")
 		if err != nil {
-			e.lo.Error("error fetching conversation for time trigger", "uuid", c.UUID, "error", err)
+			e.lo.Error("error fetching conversation for time trigger", "uuid", c.UUID, "category", dbutil.ErrorCategory(err))
 			continue
 		}
 		e.evalConversationRules(rules, conversation, nil)
@@ -423,14 +468,18 @@ func (e *Engine) queryRules() []models.Rule {
 	)
 	err := e.q.GetEnabledRules.Select(&rules)
 	if err != nil {
-		e.lo.Error("error fetching automation rules", "error", err)
+		e.lo.Error("error fetching automation rules", "category", dbutil.ErrorCategory(err))
 		return filteredRules
 	}
 
 	for _, rule := range rules {
+		if err := validateRuleRecord(rule); err != nil {
+			e.lo.Error("automation rule unavailable", "rule_id", rule.ID, "category", "invalid_rule")
+			continue
+		}
 		var rulesBatch []models.Rule
 		if err := json.Unmarshal([]byte(rule.Rules), &rulesBatch); err != nil {
-			e.lo.Error("error unmarshalling rule JSON", "error", err)
+			e.lo.Error("error unmarshalling rule JSON", "category", dbutil.ErrorCategory(err))
 			continue
 		}
 		// Set values from DB.

@@ -78,7 +78,7 @@ func handleUpdateAutomationRule(r *fastglue.Request) error {
 func handleCreateAutomationRule(r *fastglue.Request) error {
 	var (
 		app  = r.Context.(*App)
-		rule = amodels.RuleRecord{}
+		rule = amodels.RuleRecord{Enabled: true}
 	)
 	if err := r.Decode(&rule, "json"); err != nil {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), nil, envelope.InputError)

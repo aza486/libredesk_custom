@@ -1,5 +1,7 @@
 -- name: get-enabled-rules
 select
+    id,
+    name,
     type,
     events,
     rules,
@@ -13,23 +15,12 @@ SELECT id, created_at, updated_at, "name", description, "type", rules, events, e
 SELECT id, created_at, updated_at, "name", description, "type", rules, events, enabled, weight, execution_mode from automation_rules where id = $1;
 
 -- name: update-rule
-INSERT INTO automation_rules(id, name, description, type, events, rules, enabled)
-VALUES($1, $2, $3, $4, $5, $6, $7)
-ON CONFLICT (id)
-DO UPDATE SET
-    name = EXCLUDED.name,
-    description = EXCLUDED.description,
-    type = EXCLUDED.type,
-    events = EXCLUDED.events,
-    rules = EXCLUDED.rules,
-    enabled = EXCLUDED.enabled,
-    updated_at = now()
-WHERE $1 > 0
-RETURNING *;
+UPDATE automation_rules SET name=$2, description=$3, type=$4, events=$5,
+ rules=$6, enabled=$7, updated_at=now() WHERE id=$1 RETURNING *;
 
 -- name: insert-rule
-INSERT into automation_rules (name, description, type, events, rules) 
-values ($1, $2, $3, $4, $5)
+INSERT into automation_rules (name, description, type, events, rules, enabled)
+values ($1, $2, $3, $4, $5, $6)
 RETURNING *;
 
 -- name: delete-rule

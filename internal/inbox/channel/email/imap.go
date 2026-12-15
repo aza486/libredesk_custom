@@ -13,6 +13,7 @@ import (
 
 	"github.com/abhinavxd/libredesk/internal/attachment"
 	"github.com/abhinavxd/libredesk/internal/conversation/models"
+	"github.com/abhinavxd/libredesk/internal/dbutil"
 	imodels "github.com/abhinavxd/libredesk/internal/inbox/models"
 	"github.com/abhinavxd/libredesk/internal/stringutil"
 	"github.com/emersion/go-imap/v2"
@@ -33,13 +34,13 @@ var mimeParser = enmime.NewParser(enmime.DisableCharacterDetection(true))
 func (e *Email) ReadIncomingMessages(ctx context.Context, cfg imodels.IMAPConfig) error {
 	readInterval, err := time.ParseDuration(cfg.ReadInterval)
 	if err != nil {
-		e.lo.Warn("could not parse IMAP read interval, using the default read interval of 5 minutes", "interval", cfg.ReadInterval, "inbox_id", e.Identifier(), "error", err)
+		e.lo.Warn("could not parse IMAP read interval, using the default read interval of 5 minutes", "inbox_id", e.Identifier(), "category", dbutil.ErrorCategory(err))
 		readInterval = defaultReadInterval
 	}
 
 	scanInboxSince, err := time.ParseDuration(cfg.ScanInboxSince)
 	if err != nil {
-		e.lo.Warn("could not parse IMAP scan inbox since duration, using the default value of 48 hours", "interval", cfg.ScanInboxSince, "inbox_id", e.Identifier(), "error", err)
+		e.lo.Warn("could not parse IMAP scan inbox since duration, using the default value of 48 hours", "inbox_id", e.Identifier(), "category", dbutil.ErrorCategory(err))
 		scanInboxSince = defaultScanInboxSince
 	}
 
@@ -58,15 +59,21 @@ func (e *Email) ReadIncomingMessages(ctx context.Context, cfg imodels.IMAPConfig
 			}
 
 			if err := e.processMailbox(ctx, scanInboxSince, cfg); err != nil && err != context.Canceled {
-				e.lo.Error("error searching emails", "error", err)
+				e.lo.Error("error searching emails", "category", dbutil.ErrorCategory(err))
 			}
-			e.lo.Info("email search complete", "mailbox", cfg.Mailbox, "inbox_id", e.Identifier())
+			e.lo.Info("email search complete", "inbox_id", e.Identifier())
 		}
 	}
 }
 
 // processMailbox processes emails in the specified mailbox.
 func (e *Email) processMailbox(ctx context.Context, scanInboxSince time.Duration, cfg imodels.IMAPConfig) error {
+	e.oauthMu.RLock()
+	authErr := validateIMAPAuth(e.authType, e.oauth, cfg)
+	e.oauthMu.RUnlock()
+	if authErr != nil {
+		return authErr
+	}
 	var (
 		client *imapclient.Client
 		err    error
@@ -123,7 +130,7 @@ func (e *Email) processMailbox(ctx context.Context, scanInboxSince time.Duration
 	// Scan emails since the specified duration.
 	since := time.Now().Add(-scanInboxSince)
 
-	e.lo.Info("searching emails", "since", since, "mailbox", cfg.Mailbox, "inbox_id", e.Identifier())
+	e.lo.Info("searching emails", "since", since, "inbox_id", e.Identifier())
 
 	// Search for messages in the mailbox.
 	searchResults, err := e.searchMessages(client, since)
@@ -155,7 +162,7 @@ func (e *Email) searchMessages(client *imapclient.Client, since time.Time) (*ima
 			return result, nil
 		}
 
-		e.lo.Warn("ESEARCH failed, falling back to standard SEARCH", "error", err, "inbox_id", e.Identifier())
+		e.lo.Warn("ESEARCH failed, falling back to standard SEARCH", "category", dbutil.ErrorCategory(err), "inbox_id", e.Identifier())
 	}
 
 	return client.Search(criteria, nil).Wait()
@@ -207,7 +214,7 @@ func (e *Email) fetchAndProcessMessages(ctx context.Context, client *imapclient.
 	// Extract the inbox email address.
 	inboxEmail, err := stringutil.ExtractEmail(e.FromAddress())
 	if err != nil {
-		e.lo.Error("failed to extract email address from the 'From' header", "error", err)
+		e.lo.Error("failed to extract email address from the 'From' header", "category", dbutil.ErrorCategory(err))
 		return fmt.Errorf("failed to extract email address from 'From' header: %w", err)
 	}
 	if inboxEmail == "" {
@@ -255,7 +262,7 @@ func (e *Email) fetchAndProcessMessages(ctx context.Context, client *imapclient.
 			if bs, ok := item.(imapclient.FetchItemDataBodySection); ok && bs.Literal != nil {
 				envelope, err := mimeParser.ReadEnvelope(bs.Literal)
 				if err != nil {
-					e.lo.Error("error reading envelope", "error", err)
+					e.lo.Error("error reading envelope", "category", dbutil.ErrorCategory(err))
 					continue
 				}
 				if isAutoReply(envelope) {
@@ -297,13 +304,13 @@ func (e *Email) fetchAndProcessMessages(ctx context.Context, client *imapclient.
 
 		// Skip if this is an auto-reply message.
 		if msgData.autoReply {
-			e.lo.Info("skipping auto-reply message", "subject", msgData.env.Subject, "message_id", msgData.env.MessageID)
+			e.lo.Info("skipping auto-reply message")
 			continue
 		}
 
 		// Skip if this message is a loop prevention message.
 		if msgData.isLoop {
-			e.lo.Info("skipping message with loop prevention header", "subject", msgData.env.Subject, "message_id", msgData.env.MessageID)
+			e.lo.Info("skipping message with loop prevention header")
 			continue
 		}
 
@@ -326,7 +333,7 @@ func (e *Email) fetchAndProcessMessages(ctx context.Context, client *imapclient.
 // processEnvelope processes a single email envelope.
 func (e *Email) processEnvelope(ctx context.Context, client *imapclient.Client, env *imap.Envelope, seqNum uint32, inboxID int, extractedMessageID string) error {
 	if len(env.From) == 0 {
-		e.lo.Warn("no sender received for email", "message_id", env.MessageID)
+		e.lo.Warn("no sender received for email")
 		return nil
 	}
 	var fromAddress = strings.ToLower(env.From[0].Addr())
@@ -336,20 +343,20 @@ func (e *Email) processEnvelope(ctx context.Context, client *imapclient.Client, 
 	if messageID == "" {
 		messageID = extractedMessageID
 		if messageID != "" {
-			e.lo.Debug("using raw header Message-ID as fallback for malformed ID", "message_id", messageID, "subject", env.Subject, "from", fromAddress)
+			e.lo.Debug("using raw header Message-ID as fallback for malformed ID")
 		}
 	}
 
 	// Drop message if we still don't have a valid Message ID
 	if messageID == "" {
-		e.lo.Error("dropping message: no valid Message-ID found in IMAP parsing or raw headers", "subject", env.Subject, "from", fromAddress)
+		e.lo.Error("dropping message: no valid Message-ID found in IMAP parsing or raw headers")
 		return nil
 	}
 
 	// Check if the message already exists in the database; if it does, ignore it.
 	exists, err := e.messageStore.MessageExists(messageID, e.Identifier())
 	if err != nil {
-		e.lo.Error("error checking if message exists", "message_id", messageID)
+		e.lo.Error("error checking if message exists")
 		return incomingEmailPersistenceError{fmt.Errorf("checking if message exists in DB: %w", err)}
 	}
 	if exists {
@@ -358,14 +365,14 @@ func (e *Email) processEnvelope(ctx context.Context, client *imapclient.Client, 
 
 	// Check if any contact with this email is blocked, if so, ignore the message.
 	if blocked, err := e.userStore.IsEmailBlocked(fromAddress); err != nil {
-		e.lo.Error("error checking if email is blocked", "email", fromAddress, "error", err)
+		e.lo.Error("error checking if email is blocked", "category", dbutil.ErrorCategory(err))
 		return incomingEmailPersistenceError{fmt.Errorf("checking if email is blocked: %w", err)}
 	} else if blocked {
-		e.lo.Info("contact email is blocked dropping incoming email", "email", fromAddress)
+		e.lo.Info("contact email is blocked dropping incoming email")
 		return nil
 	}
 
-	e.lo.Debug("processing new incoming message", "message_id", messageID, "subject", env.Subject, "from", fromAddress, "inbox_id", inboxID)
+	e.lo.Debug("processing new incoming message", "inbox_id", inboxID)
 
 	// Make contact.
 	firstName, lastName := getContactName(env.From[0])
@@ -409,7 +416,7 @@ func (e *Email) processEnvelope(ctx context.Context, client *imapclient.Client, 
 		"subject": env.Subject,
 	})
 	if err != nil {
-		e.lo.Error("error marshalling meta", "error", err)
+		e.lo.Error("error marshalling meta", "category", dbutil.ErrorCategory(err))
 		return fmt.Errorf("marshalling meta: %w", err)
 	}
 	incomingMsg := models.IncomingMessage{
@@ -449,7 +456,7 @@ func (e *Email) processEnvelope(ctx context.Context, client *imapclient.Client, 
 		}
 
 		if fullItem, ok := fullFetchItem.(imapclient.FetchItemDataBodySection); ok {
-			e.lo.Debug("fetching full message body", "message_id", messageID)
+			e.lo.Debug("fetching full message body")
 			return e.processFullMessage(fullItem, incomingMsg)
 		}
 	}
@@ -459,13 +466,13 @@ func (e *Email) processEnvelope(ctx context.Context, client *imapclient.Client, 
 func (e *Email) processFullMessage(item imapclient.FetchItemDataBodySection, incomingMsg models.IncomingMessage) error {
 	envelope, err := mimeParser.ReadEnvelope(item.Literal)
 	if err != nil {
-		e.lo.Error("error parsing email envelope", "error", err, "message_id", incomingMsg.SourceID.String)
+		e.lo.Error("error parsing email envelope", "category", dbutil.ErrorCategory(err))
 		return fmt.Errorf("parsing email envelope: %w", err)
 	}
 
 	// Log any envelope errors.
 	for _, err := range envelope.Errors {
-		e.lo.Error("error parsing email envelope", "error", err.Error(), "message_id", incomingMsg.SourceID.String)
+		e.lo.Error("error parsing email envelope", "category", dbutil.ErrorCategory(err))
 	}
 
 	// Extract all HTML content by traversing the tree
@@ -485,7 +492,7 @@ func (e *Email) processFullMessage(item imapclient.FetchItemDataBodySection, inc
 	if allHTML.Len() > 0 {
 		incomingMsg.Content = allHTML.String()
 		incomingMsg.ContentType = models.ContentTypeHTML
-		e.lo.Debug("extracted HTML content from parts", "message_id", incomingMsg.SourceID.String, "content", incomingMsg.Content)
+		e.lo.Debug("extracted HTML content from parts")
 	} else if len(envelope.HTML) > 0 {
 		incomingMsg.Content = envelope.HTML
 		incomingMsg.ContentType = models.ContentTypeHTML
@@ -494,8 +501,8 @@ func (e *Email) processFullMessage(item imapclient.FetchItemDataBodySection, inc
 		incomingMsg.ContentType = models.ContentTypeText
 	}
 
-	e.lo.Debug("envelope HTML content", "message_id", incomingMsg.SourceID.String, "content", incomingMsg.Content)
-	e.lo.Debug("envelope text content", "message_id", incomingMsg.SourceID.String, "content", envelope.Text)
+	e.lo.Debug("envelope HTML content")
+	e.lo.Debug("envelope text content")
 
 	setThreadHeaders(envelope, &incomingMsg)
 
@@ -514,7 +521,7 @@ func (e *Email) processFullMessage(item imapclient.FetchItemDataBodySection, inc
 	incomingMsg.Contact.FirstName = stringutil.SanitizeUTF8(incomingMsg.Contact.FirstName)
 	incomingMsg.Contact.LastName = stringutil.SanitizeUTF8(incomingMsg.Contact.LastName)
 
-	e.lo.Debug("enqueuing incoming email message", "message_id", incomingMsg.SourceID.String,
+	e.lo.Debug("enqueuing incoming email message",
 		"collected_attachments", len(incomingMsg.Attachments),
 		"attachments", len(envelope.Attachments), "inline_attachments", len(envelope.Inlines),
 		"other_parts", len(envelope.OtherParts))

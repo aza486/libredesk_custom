@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/abhinavxd/libredesk/internal/ai/models"
+	"github.com/abhinavxd/libredesk/internal/dbutil"
 	"github.com/abhinavxd/libredesk/internal/stringutil"
 )
 
@@ -60,7 +61,7 @@ func (m *Manager) reindexItemByID(src embedSource, id int) {
 
 // reindexItemWith embeds an eligible item (or drops its vectors when ineligible), gated by gen so an older job can't overwrite a newer one.
 func (m *Manager) reindexItemWith(ctx context.Context, src embedSource, item embedItem, baseURL, model string, dimensions int, gen uint64) {
-	m.lo.Debug("reindex item", "source_type", src.sourceType(), "id", item.ID, "eligible", item.Eligible, "model", model, "dimensions", dimensions)
+	m.lo.Debug("reindex item", "source_type", src.sourceType(), "id", item.ID, "eligible", item.Eligible, "dimensions", dimensions)
 	if !item.Eligible {
 		m.reindexMu.Lock()
 		defer m.reindexMu.Unlock()
@@ -68,7 +69,7 @@ func (m *Manager) reindexItemWith(ctx context.Context, src embedSource, item emb
 			return
 		}
 		if err := m.removeEmbeddings(src.sourceType(), item.ID); err != nil {
-			m.lo.Error("error removing embeddings", "error", err, "source_type", src.sourceType(), "id", item.ID)
+			m.lo.Error("error removing embeddings", "category", dbutil.ErrorCategory(err), "source_type", src.sourceType(), "id", item.ID)
 			return
 		}
 		src.setFingerprint(item.ID, "")
@@ -85,7 +86,7 @@ func (m *Manager) reindexItemWith(ctx context.Context, src embedSource, item emb
 
 	indexed, err := m.embedSource(ctx, src.sourceType(), item.ID, item.Title, item.Content)
 	if err != nil {
-		m.lo.Error("error indexing content", "error", err, "source_type", src.sourceType(), "id", item.ID)
+		m.lo.Error("error indexing content", "category", dbutil.ErrorCategory(err), "source_type", src.sourceType(), "id", item.ID)
 		return
 	}
 
@@ -95,7 +96,7 @@ func (m *Manager) reindexItemWith(ctx context.Context, src embedSource, item emb
 		return
 	}
 	if err := m.commitEmbeddings(src.sourceType(), []int{item.ID}, indexed); err != nil {
-		m.lo.Error("error indexing content", "error", err, "source_type", src.sourceType(), "id", item.ID)
+		m.lo.Error("error indexing content", "category", dbutil.ErrorCategory(err), "source_type", src.sourceType(), "id", item.ID)
 		return
 	}
 	src.setFingerprint(item.ID, fingerprint)
@@ -144,7 +145,7 @@ func (m *Manager) sweepOrphans(src embedSource) {
 
 	ids, err := src.deleteOrphans()
 	if err != nil {
-		m.lo.Error("error sweeping orphan embeddings", "error", err, "source_type", src.sourceType())
+		m.lo.Error("error sweeping orphan embeddings", "category", dbutil.ErrorCategory(err), "source_type", src.sourceType())
 		return
 	}
 	seen := make(map[int]struct{}, len(ids))
@@ -211,7 +212,7 @@ func (m *Manager) canCommit(src embedSource, id int, gen uint64) bool {
 	}
 	exists, err := src.exists(id)
 	if err != nil {
-		m.lo.Error("error checking row existence", "error", err, "source_type", src.sourceType(), "id", id)
+		m.lo.Error("error checking row existence", "category", dbutil.ErrorCategory(err), "source_type", src.sourceType(), "id", id)
 		return false
 	}
 	if !exists {

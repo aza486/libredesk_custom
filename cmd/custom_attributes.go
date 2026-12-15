@@ -65,7 +65,7 @@ func handleCreateCustomAttribute(r *fastglue.Request) error {
 		attribute = cmodels.CustomAttribute{}
 	)
 	if err := r.Decode(&attribute, "json"); err != nil {
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), err.Error(), envelope.InputError)
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), nil, envelope.InputError)
 	}
 	if err := validateCustomAttribute(app, attribute); err != nil {
 		return sendErrorEnvelope(r, err)
@@ -88,7 +88,7 @@ func handleUpdateCustomAttribute(r *fastglue.Request) error {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("globals.messages.somethingWentWrong"), nil, envelope.InputError)
 	}
 	if err := r.Decode(&attribute, "json"); err != nil {
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), err.Error(), envelope.InputError)
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), nil, envelope.InputError)
 	}
 	if err := validateCustomAttribute(app, attribute); err != nil {
 		return sendErrorEnvelope(r, err)
@@ -134,6 +134,9 @@ func validateCustomAttribute(app *App, attribute cmodels.CustomAttribute) error 
 	}
 	if slices.Contains(disallowedKeys, attribute.Key) {
 		return envelope.NewError(envelope.InputError, app.i18n.T("admin.customAttributes.keyNotAllowed"), nil)
+	}
+	if !slices.Contains([]string{"text", "number", "link", "date", "list", "checkbox"}, attribute.DataType) || !slices.Contains([]string{"contact", "conversation"}, attribute.AppliesTo) {
+		return envelope.NewError(envelope.InputError, "Invalid custom attribute type", nil)
 	}
 	return nil
 }

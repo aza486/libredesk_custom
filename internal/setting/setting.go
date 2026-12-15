@@ -80,7 +80,7 @@ func (m *Manager) GetAll() (models.Settings, error) {
 	// Decrypt sensitive fields.
 	decryptedData, err := m.decryptSettings(b)
 	if err != nil {
-		m.lo.Error("error decrypting settings", "error", err)
+		m.lo.Error("error decrypting settings", "category", dbutil.ErrorCategory(err))
 		return out, err
 	}
 
@@ -95,14 +95,14 @@ func (m *Manager) GetAll() (models.Settings, error) {
 func (m *Manager) GetAllJSON() (types.JSONText, error) {
 	var b types.JSONText
 	if err := m.q.GetAll.Get(&b); err != nil {
-		m.lo.Error("error fetching settings", "error", err)
+		m.lo.Error("error fetching settings", "category", dbutil.ErrorCategory(err))
 		return b, err
 	}
 
 	// Decrypt sensitive fields.
 	decryptedData, err := m.decryptSettings(b)
 	if err != nil {
-		m.lo.Error("error decrypting settings", "error", err)
+		m.lo.Error("error decrypting settings", "category", dbutil.ErrorCategory(err))
 		return b, err
 	}
 
@@ -114,7 +114,7 @@ func (m *Manager) Update(s any) error {
 	// Marshal settings.
 	b, err := json.Marshal(s)
 	if err != nil {
-		m.lo.Error("error marshalling settings", "error", err)
+		m.lo.Error("error marshalling settings", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(
 			envelope.GeneralError,
 			"Error marshalling settings",
@@ -125,7 +125,7 @@ func (m *Manager) Update(s any) error {
 	// Encrypt sensitive fields.
 	encryptedData, err := m.encryptSettings(b)
 	if err != nil {
-		m.lo.Error("error encrypting settings", "error", err)
+		m.lo.Error("error encrypting settings", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(
 			envelope.GeneralError,
 			"Error encrypting settings",
@@ -135,7 +135,7 @@ func (m *Manager) Update(s any) error {
 
 	// Update the settings in the DB.
 	if _, err := m.q.Update.Exec(encryptedData); err != nil {
-		m.lo.Error("error updating settings", "error", err)
+		m.lo.Error("error updating settings", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(
 			envelope.GeneralError,
 			"Error updating settings",
@@ -149,7 +149,7 @@ func (m *Manager) Update(s any) error {
 func (m *Manager) GetByPrefix(prefix string) (types.JSONText, error) {
 	var b types.JSONText
 	if err := m.q.GetByPrefix.Get(&b, prefix+"%"); err != nil {
-		m.lo.Error("error fetching settings", "prefix", prefix, "error", err)
+		m.lo.Error("error fetching settings", "prefix", prefix, "category", dbutil.ErrorCategory(err))
 		return b, envelope.NewError(
 			envelope.GeneralError,
 			"Error fetching settings",
@@ -160,7 +160,7 @@ func (m *Manager) GetByPrefix(prefix string) (types.JSONText, error) {
 	// Decrypt sensitive fields.
 	decryptedData, err := m.decryptSettings(b)
 	if err != nil {
-		m.lo.Error("error decrypting settings", "prefix", prefix, "error", err)
+		m.lo.Error("error decrypting settings", "prefix", prefix, "category", dbutil.ErrorCategory(err))
 		return b, envelope.NewError(
 			envelope.GeneralError,
 			"Error decrypting settings",
@@ -175,7 +175,7 @@ func (m *Manager) GetByPrefix(prefix string) (types.JSONText, error) {
 func (m *Manager) Get(key string) (types.JSONText, error) {
 	var b types.JSONText
 	if err := m.q.Get.Get(&b, key); err != nil {
-		m.lo.Error("error fetching setting", "key", key, "error", err)
+		m.lo.Error("error fetching setting", "key", key, "category", dbutil.ErrorCategory(err))
 		return b, envelope.NewError(
 			envelope.GeneralError,
 			"Error fetching settings",
@@ -213,7 +213,7 @@ func (m *Manager) Get(key string) (types.JSONText, error) {
 func (m *Manager) GetAppRootURL() (string, error) {
 	rootURL, err := m.Get("app.root_url")
 	if err != nil {
-		m.lo.Error("error fetching root URL", "error", err)
+		m.lo.Error("error fetching root URL", "category", dbutil.ErrorCategory(err))
 		return "", envelope.NewError(
 			envelope.GeneralError,
 			"Error fetching root URL",
@@ -269,8 +269,8 @@ func (m *Manager) decryptSettings(data []byte) ([]byte, error) {
 		if valueStr, ok := settings[key].(string); ok && valueStr != "" {
 			decrypted, err := m.decryptIfNeeded(key, valueStr)
 			if err != nil {
-				m.lo.Error("error decrypting setting", "key", key, "error", err)
-				continue
+				m.lo.Error("error decrypting setting", "key", key, "category", dbutil.ErrorCategory(err))
+				return nil, envelope.NewError(envelope.GeneralError, "Setting credential decryption failed", nil)
 			}
 			if decrypted != valueStr {
 				settings[key] = decrypted
@@ -295,7 +295,7 @@ func (m *Manager) encryptIfNeeded(key, value string) (string, error) {
 
 	encrypted, err := crypto.Encrypt(value, m.encryptionKey)
 	if err != nil {
-		m.lo.Error("error encrypting setting", "key", key, "error", err)
+		m.lo.Error("error encrypting setting", "key", key, "category", dbutil.ErrorCategory(err))
 		return "", err
 	}
 
@@ -311,7 +311,7 @@ func (m *Manager) decryptIfNeeded(key, value string) (string, error) {
 
 	decrypted, err := crypto.Decrypt(value, m.encryptionKey)
 	if err != nil {
-		m.lo.Error("error decrypting setting", "key", key, "error", err)
+		m.lo.Error("error decrypting setting", "key", key, "category", dbutil.ErrorCategory(err))
 		return "", err
 	}
 

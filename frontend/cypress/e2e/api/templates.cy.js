@@ -1,24 +1,36 @@
 describe('API: templates', () => {
   const stamp = Date.now()
   const name = `api-template-${stamp}`
+  let ownedDefaultId
   let templateId
+
+  after(() => {
+    if (ownedDefaultId)
+      cy.api('DELETE', `/api/v1/templates/${ownedDefaultId}`, {}).its('status').should('eq', 200)
+  })
 
   before(() => cy.login())
   beforeEach(() => cy.login())
 
   it('rejects a list with no type', () => {
-    cy.api('GET', '/api/v1/templates', null, { failOnStatusCode: false })
-      .then(({ status, body }) => {
+    cy.api('GET', '/api/v1/templates', null, { failOnStatusCode: false }).then(
+      ({ status, body }) => {
         expect(status).to.eq(400)
         expect(body.error_type).to.eq('InputException')
         expect(body.message).to.match(/type/i)
-      })
+      }
+    )
   })
 
   it('rejects a create with no name', () => {
-    cy.api('POST', '/api/v1/templates', { type: 'email_outgoing', body: 'b' }, {
-      failOnStatusCode: false
-    }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/templates',
+      { type: 'email_outgoing', body: 'b' },
+      {
+        failOnStatusCode: false
+      }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
       expect(body.message).to.match(/name/i)
@@ -26,39 +38,59 @@ describe('API: templates', () => {
   })
 
   it('rejects a create with no type', () => {
-    cy.api('POST', '/api/v1/templates', { name: `${name}-notype`, body: 'b' }, {
-      failOnStatusCode: false
-    }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/templates',
+      { name: `${name}-notype`, body: 'b' },
+      {
+        failOnStatusCode: false
+      }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
       expect(body.message).to.match(/type/i)
     })
   })
 
-  // An unknown type reaches the template_type enum insert and 500s.
-  it.skip('rejects a create with an unknown type', () => {
-    cy.api('POST', '/api/v1/templates', {
-      name: `${name}-badtype`, type: 'not_a_type', body: 'b'
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+  // Historical regression: An unknown type reaches the template_type enum insert and 500s.
+  it('rejects a create with an unknown type', () => {
+    cy.api(
+      'POST',
+      '/api/v1/templates',
+      {
+        name: `${name}-badtype`,
+        type: 'not_a_type',
+        body: 'b'
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
-  // An unknown type on the list route also reaches the enum cast and 500s.
-  it.skip('rejects a list with an unknown type', () => {
-    cy.api('GET', '/api/v1/templates?type=not_a_type', null, { failOnStatusCode: false })
-      .then(({ status, body }) => {
+  // Historical regression: An unknown type on the list route also reaches the enum cast and 500s.
+  it('rejects a list with an unknown type', () => {
+    cy.api('GET', '/api/v1/templates?type=not_a_type', null, { failOnStatusCode: false }).then(
+      ({ status, body }) => {
         expect(status).to.eq(400)
         expect(body.error_type).to.eq('InputException')
-      })
+      }
+    )
   })
 
-  // Name over 140 chars hits the DB check constraint and 500s.
-  it.skip('rejects a name over the length limit', () => {
-    cy.api('POST', '/api/v1/templates', {
-      name: 'x'.repeat(200), type: 'email_outgoing', body: 'b'
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+  // Historical regression: Name over 140 chars hits the DB check constraint and 500s.
+  it('rejects a name over the length limit', () => {
+    cy.api(
+      'POST',
+      '/api/v1/templates',
+      {
+        name: 'x'.repeat(200),
+        type: 'email_outgoing',
+        body: 'b'
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
@@ -97,7 +129,10 @@ describe('API: templates', () => {
     cy.api('GET', '/api/v1/templates?type=email_outgoing').then(({ status, body }) => {
       expect(status).to.eq(200)
       const rows = body.data.results || body.data
-      expect(rows.some((t) => t.id === templateId), 'created template in list').to.be.true
+      expect(
+        rows.some((t) => t.id === templateId),
+        'created template in list'
+      ).to.be.true
     })
   })
 
@@ -115,7 +150,9 @@ describe('API: templates', () => {
       subject: 'Api subject updated',
       body: '<p>updated</p>',
       is_default: false
-    }).its('status').should('eq', 200)
+    })
+      .its('status')
+      .should('eq', 200)
 
     cy.api('GET', `/api/v1/templates/${templateId}`).then(({ body }) => {
       expect(body.data.name).to.eq(`${name}-renamed`)
@@ -125,9 +162,15 @@ describe('API: templates', () => {
   })
 
   it('rejects an update with no name', () => {
-    cy.api('PUT', `/api/v1/templates/${templateId}`, {
-      type: 'email_outgoing', body: 'b'
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'PUT',
+      `/api/v1/templates/${templateId}`,
+      {
+        type: 'email_outgoing',
+        body: 'b'
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
@@ -138,56 +181,94 @@ describe('API: templates', () => {
       const rows = body.data.results || body.data
       const builtIn = rows.find((t) => t.is_builtin)
       expect(builtIn, 'a built in template exists').to.not.be.undefined
-      cy.api('DELETE', `/api/v1/templates/${builtIn.id}`, {}, { failOnStatusCode: false })
-        .then((res) => {
+      cy.api('DELETE', `/api/v1/templates/${builtIn.id}`, {}, { failOnStatusCode: false }).then(
+        (res) => {
           expect(res.status).to.eq(403)
           expect(res.body.error_type).to.eq('PermissionException')
-        })
+        }
+      )
     })
   })
 
   it('404s on a template that does not exist', () => {
-    cy.api('GET', '/api/v1/templates/99999999', null, { failOnStatusCode: false })
-      .then(({ status, body }) => {
+    cy.api('GET', '/api/v1/templates/99999999', null, { failOnStatusCode: false }).then(
+      ({ status, body }) => {
         expect(status).to.eq(404)
         expect(body.error_type).to.eq('NotFoundException')
-      })
+      }
+    )
   })
 
   it('rejects a non numeric id', () => {
-    cy.api('GET', '/api/v1/templates/not-a-number', null, { failOnStatusCode: false })
-      .then(({ status, body }) => {
+    cy.api('GET', '/api/v1/templates/not-a-number', null, { failOnStatusCode: false }).then(
+      ({ status, body }) => {
         expect(status).to.eq(400)
         expect(body.error_type).to.eq('InputException')
-      })
+      }
+    )
   })
 
-  // Update of a missing row 500s instead of reporting it as not found.
-  it.skip('404s on an update of a template that does not exist', () => {
-    cy.api('PUT', '/api/v1/templates/99999999', {
-      name: 'ghost', type: 'email_outgoing', body: 'b'
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+  // Historical regression: Update of a missing row 500s instead of reporting it as not found.
+  it('404s on an update of a template that does not exist', () => {
+    cy.api(
+      'PUT',
+      '/api/v1/templates/99999999',
+      {
+        name: 'ghost',
+        type: 'email_outgoing',
+        body: 'b'
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(404)
       expect(body.error_type).to.eq('NotFoundException')
     })
   })
 
-  // A second default collides with the partial unique index and 500s.
-  it.skip('rejects a second default template', () => {
-    cy.api('POST', '/api/v1/templates', {
-      name: `${name}-default-a`, type: 'email_outgoing', body: 'b', is_default: true
-    }).then(({ body }) => {
-      cy.api('POST', '/api/v1/templates', {
-        name: `${name}-default-b`, type: 'email_outgoing', body: 'b', is_default: true
-      }, { failOnStatusCode: false }).then((res) => {
+  // Historical regression: A second default collides with the partial unique index and 500s.
+  it('rejects a second default template', () => {
+    cy.api('GET', '/api/v1/templates?type=email_outgoing').then(({ body }) => {
+      const rows = body.data.results || body.data
+      if (!rows.some((row) => row.is_default)) {
+        return cy
+          .api('POST', '/api/v1/templates', {
+            name: `${name}-default-a`,
+            type: 'email_outgoing',
+            body: 'synthetic',
+            is_default: true
+          })
+          .then(({ body }) => {
+            ownedDefaultId = body.data.id
+          })
+      }
+    })
+    cy.api('GET', '/api/v1/templates?type=email_outgoing').then(({ body }) => {
+      const before = body.data.results || body.data
+      expect(
+        before.filter((row) => row.is_default),
+        'default prerequisite'
+      ).to.have.length(1)
+      cy.api(
+        'POST',
+        '/api/v1/templates',
+        {
+          name: `${name}-default-b`,
+          type: 'email_outgoing',
+          body: 'b',
+          is_default: true
+        },
+        { failOnStatusCode: false }
+      ).then((res) => {
         expect(res.status).to.eq(409)
         expect(res.body.error_type).to.eq('ConflictException')
       })
-      cy.api('DELETE', `/api/v1/templates/${body.data.id}`, {})
+      cy.api('GET', '/api/v1/templates?type=email_outgoing').then(({ body: after }) => {
+        expect(after.data.results || after.data).to.deep.eq(before)
+      })
     })
   })
 
-  // DELETE decodes a JSON body it never uses, so it needs one sent.
+  // Historical regression: DELETE decodes a JSON body it never uses, so it needs one sent.
   it('deletes the template', () => {
     cy.api('DELETE', `/api/v1/templates/${templateId}`, {}).its('status').should('eq', 200)
     cy.api('GET', `/api/v1/templates/${templateId}`, null, { failOnStatusCode: false })

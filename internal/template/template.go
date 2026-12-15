@@ -67,35 +67,44 @@ func New(lo *logf.Logger, db *sqlx.DB, webTpls *template.Template, tpls *templat
 
 // Update updates a new template with the given name, and body.
 func (m *Manager) Update(id int, t models.Template) (models.Template, error) {
+	if t.Name == "" || len([]rune(t.Name)) > 140 || (t.Type != "email_outgoing" && t.Type != "email_notification") {
+		return models.Template{}, envelope.NewError(envelope.InputError, "Invalid template fields", nil)
+	}
 	var result models.Template
 	if err := m.q.UpdateTemplate.Get(&result, id, t.Name, t.Body, t.IsDefault, t.Subject, t.Type); err != nil {
-		m.lo.Error("error updating template", "error", err)
-		return models.Template{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
+		m.lo.Error("error updating template", "category", dbutil.ErrorCategory(err))
+		return models.Template{}, dbutil.WriteError(err)
 	}
 	return result, nil
 }
 
 // Create creates a template.
 func (m *Manager) Create(t models.Template) (models.Template, error) {
+	if t.Name == "" || len([]rune(t.Name)) > 140 || (t.Type != "email_outgoing" && t.Type != "email_notification") {
+		return models.Template{}, envelope.NewError(envelope.InputError, "Invalid template fields", nil)
+	}
 	if t.IsDefault {
 		t.Type = TypeEmailOutgoing
 	}
 	var result models.Template
 	if err := m.q.InsertTemplate.Get(&result, t.Name, t.Body, t.IsDefault, t.Subject, t.Type); err != nil {
 		if dbutil.IsUniqueViolationError(err) && t.IsDefault {
-			return models.Template{}, envelope.NewError(envelope.GeneralError, m.i18n.T("template.defaultTemplateAlreadyExists"), nil)
+			return models.Template{}, envelope.NewError(envelope.ConflictError, m.i18n.T("template.defaultTemplateAlreadyExists"), nil)
 		}
-		m.lo.Error("error inserting template", "error", err)
-		return models.Template{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
+		m.lo.Error("error inserting template", "category", dbutil.ErrorCategory(err))
+		return models.Template{}, dbutil.WriteError(err)
 	}
 	return result, nil
 }
 
 // GetAll returns all templates by type.
 func (m *Manager) GetAll(typ string) ([]models.Template, error) {
+	if typ != "email_outgoing" && typ != "email_notification" {
+		return nil, envelope.NewError(envelope.InputError, "Invalid template type", nil)
+	}
 	var templates = make([]models.Template, 0)
 	if err := m.q.GetAllTemplates.Select(&templates, typ); err != nil {
-		m.lo.Error("error fetching templates", "error", err)
+		m.lo.Error("error fetching templates", "category", dbutil.ErrorCategory(err))
 		return templates, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return templates, nil
@@ -108,7 +117,7 @@ func (m *Manager) Get(id int) (models.Template, error) {
 		if err == sql.ErrNoRows {
 			return templates, envelope.NewError(envelope.NotFoundError, m.i18n.T("validation.notFoundTemplate"), nil)
 		}
-		m.lo.Error("error fetching template", "error", err)
+		m.lo.Error("error fetching template", "category", dbutil.ErrorCategory(err))
 		return templates, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return templates, nil
@@ -125,7 +134,7 @@ func (m *Manager) Delete(id int) error {
 		return envelope.NewError(envelope.PermissionError, m.i18n.T("template.cannotDeleteBuiltInTemplate"), nil)
 	}
 	if _, err := m.q.DeleteTemplate.Exec(id); err != nil {
-		m.lo.Error("error deleting template", "error", err)
+		m.lo.Error("error deleting template", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return nil
@@ -135,7 +144,7 @@ func (m *Manager) Delete(id int) error {
 func (m *Manager) isBuiltIn(id int) (bool, error) {
 	var isBuiltIn bool
 	if err := m.q.IsBuiltIn.Get(&isBuiltIn, id); err != nil {
-		m.lo.Error("error fetching template", "error", err)
+		m.lo.Error("error fetching template", "category", dbutil.ErrorCategory(err))
 		return false, fmt.Errorf("error fetching template(%d) by id: %w", id, err)
 	}
 	return isBuiltIn, nil
@@ -148,7 +157,7 @@ func (m *Manager) getDefaultOutgoingEmailTemplate() (models.Template, error) {
 		if err == sql.ErrNoRows {
 			return template, ErrTemplateNotFound
 		}
-		m.lo.Error("error fetching default template", "error", err)
+		m.lo.Error("error fetching default template", "category", dbutil.ErrorCategory(err))
 		return template, fmt.Errorf("error fetching default template: %w", err)
 	}
 	return template, nil
@@ -161,7 +170,7 @@ func (m *Manager) getByName(name string) (models.Template, error) {
 		if err == sql.ErrNoRows {
 			return template, ErrTemplateNotFound
 		}
-		m.lo.Error("error fetching default template", "error", err)
+		m.lo.Error("error fetching default template", "category", dbutil.ErrorCategory(err))
 		return template, fmt.Errorf("error fetching template(%s) by name: %w", name, err)
 	}
 	return template, nil

@@ -52,9 +52,16 @@ describe('API: inboxes', () => {
   beforeEach(() => cy.login())
 
   it('rejects a create with no name', () => {
-    cy.api('POST', '/api/v1/inboxes', {
-      channel: 'email', from: fromAddress, config: { imap: [], smtp: [] }
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/inboxes',
+      {
+        channel: 'email',
+        from: fromAddress,
+        config: { imap: [], smtp: [] }
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
       expect(body.message).to.match(/name/i)
@@ -62,9 +69,14 @@ describe('API: inboxes', () => {
   })
 
   it('rejects a create with no channel', () => {
-    cy.api('POST', '/api/v1/inboxes', { name: emailName, config: { a: 1 } }, {
-      failOnStatusCode: false
-    }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/inboxes',
+      { name: emailName, config: { a: 1 } },
+      {
+        failOnStatusCode: false
+      }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
       expect(body.message).to.match(/channel/i)
@@ -72,59 +84,102 @@ describe('API: inboxes', () => {
   })
 
   it('rejects a create with no config', () => {
-    cy.api('POST', '/api/v1/inboxes', {
-      name: emailName, channel: 'email', from: fromAddress
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/inboxes',
+      {
+        name: emailName,
+        channel: 'email',
+        from: fromAddress
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
       expect(body.message).to.match(/config/i)
     })
   })
 
-  // Unknown channel values reach the DB enum and blow up instead of being rejected.
-  it.skip('rejects a create with an unknown channel', () => {
-    cy.api('POST', '/api/v1/inboxes', {
-      name: emailName, channel: 'carrier_pigeon', config: { a: 1 }
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+  // Historical regression: Unknown channel values reach the DB enum and blow up instead of being rejected.
+  it('rejects a create with an unknown channel', () => {
+    cy.api(
+      'POST',
+      '/api/v1/inboxes',
+      {
+        name: emailName,
+        channel: 'carrier_pigeon',
+        config: { a: 1 }
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('rejects an email inbox with a malformed from address', () => {
-    cy.api('POST', '/api/v1/inboxes', {
-      name: emailName, channel: 'email', from: 'not-an-address', config: { imap: [], smtp: [] }
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/inboxes',
+      {
+        name: emailName,
+        channel: 'email',
+        from: 'not-an-address',
+        config: { imap: [], smtp: [] }
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('rejects an email inbox with a malformed reply_to', () => {
-    cy.api('POST', '/api/v1/inboxes', {
-      name: emailName, channel: 'email', from: fromAddress, config: { reply_to: 'junk', imap: [] }
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/inboxes',
+      {
+        name: emailName,
+        channel: 'email',
+        from: fromAddress,
+        config: { reply_to: 'junk', imap: [] }
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('rejects an email inbox with an unknown auth_type', () => {
-    cy.api('POST', '/api/v1/inboxes', {
-      name: emailName, channel: 'email', from: fromAddress, config: { auth_type: 'weird', imap: [] }
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/inboxes',
+      {
+        name: emailName,
+        channel: 'email',
+        from: fromAddress,
+        config: { auth_type: 'weird', imap: [] }
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('rejects an imap entry with no host', () => {
-    cy.api('POST', '/api/v1/inboxes', {
-      name: emailName,
-      channel: 'email',
-      from: fromAddress,
-      config: { imap: [{ host: '', port: 993, mailbox: 'INBOX', tls_type: 'tls' }] }
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/inboxes',
+      {
+        name: emailName,
+        channel: 'email',
+        from: fromAddress,
+        config: { imap: [{ host: '', port: 993, mailbox: 'INBOX', tls_type: 'tls' }] }
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
       expect(body.message).to.match(/imap\.host/i)
@@ -132,12 +187,17 @@ describe('API: inboxes', () => {
   })
 
   it('rejects an imap entry with no mailbox', () => {
-    cy.api('POST', '/api/v1/inboxes', {
-      name: emailName,
-      channel: 'email',
-      from: fromAddress,
-      config: { imap: [{ host: 'imap.example.com', port: 993, mailbox: '', tls_type: 'tls' }] }
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/inboxes',
+      {
+        name: emailName,
+        channel: 'email',
+        from: fromAddress,
+        config: { imap: [{ host: 'imap.example.com', port: 993, mailbox: '', tls_type: 'tls' }] }
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
       expect(body.message).to.match(/imap\.mailbox/i)
@@ -145,24 +205,36 @@ describe('API: inboxes', () => {
   })
 
   it('rejects an imap entry with an unknown tls_type', () => {
-    cy.api('POST', '/api/v1/inboxes', {
-      name: emailName,
-      channel: 'email',
-      from: fromAddress,
-      config: { imap: [{ host: 'imap.example.com', port: 993, mailbox: 'INBOX', tls_type: 'bogus' }] }
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/inboxes',
+      {
+        name: emailName,
+        channel: 'email',
+        from: fromAddress,
+        config: {
+          imap: [{ host: 'imap.example.com', port: 993, mailbox: 'INBOX', tls_type: 'bogus' }]
+        }
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('rejects an smtp entry with a zero port', () => {
-    cy.api('POST', '/api/v1/inboxes', {
-      name: emailName,
-      channel: 'email',
-      from: fromAddress,
-      config: { smtp: [{ host: 'smtp.example.com', port: 0 }] }
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/inboxes',
+      {
+        name: emailName,
+        channel: 'email',
+        from: fromAddress,
+        config: { smtp: [{ host: 'smtp.example.com', port: 0 }] }
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
@@ -223,7 +295,10 @@ describe('API: inboxes', () => {
     cy.api('GET', '/api/v1/inboxes').then(({ status, body }) => {
       expect(status).to.eq(200)
       const rows = body.data.results || body.data
-      expect(rows.some((i) => i.name === emailName), 'created inbox in list').to.be.true
+      expect(
+        rows.some((i) => i.name === emailName),
+        'created inbox in list'
+      ).to.be.true
     })
   })
 
@@ -237,10 +312,16 @@ describe('API: inboxes', () => {
       csat_enabled: false,
       config: {
         ...emailConfig,
-        imap: [{ ...emailConfig.imap[0], host: 'imap2.example.com', port: 143, tls_type: 'starttls' }],
-        smtp: [{ ...emailConfig.smtp[0], host: 'smtp2.example.com', port: 25, auth_protocol: 'login' }]
+        imap: [
+          { ...emailConfig.imap[0], host: 'imap2.example.com', port: 143, tls_type: 'starttls' }
+        ],
+        smtp: [
+          { ...emailConfig.smtp[0], host: 'smtp2.example.com', port: 25, auth_protocol: 'login' }
+        ]
       }
-    }).its('status').should('eq', 200)
+    })
+      .its('status')
+      .should('eq', 200)
 
     cy.api('GET', `/api/v1/inboxes/${emailInboxId}`).then(({ body }) => {
       expect(body.data.name).to.eq(`${emailName}.renamed`)
@@ -254,106 +335,148 @@ describe('API: inboxes', () => {
   })
 
   it('rejects a livechat inbox with no primary color', () => {
-    cy.api('POST', '/api/v1/inboxes', {
-      name: chatName, channel: 'livechat', config: { launcher: { position: 'right' } }
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/inboxes',
+      {
+        name: chatName,
+        channel: 'livechat',
+        config: { launcher: { position: 'right' } }
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('rejects a livechat inbox with a non-hex primary color', () => {
-    cy.api('POST', '/api/v1/inboxes', {
-      name: chatName,
-      channel: 'livechat',
-      config: { colors: { primary: 'blue' }, launcher: { position: 'right' } }
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/inboxes',
+      {
+        name: chatName,
+        channel: 'livechat',
+        config: { colors: { primary: 'blue' }, launcher: { position: 'right' } }
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('rejects a livechat inbox with an unknown launcher position', () => {
-    cy.api('POST', '/api/v1/inboxes', {
-      name: chatName,
-      channel: 'livechat',
-      config: { colors: { primary: '#112233' }, launcher: { position: 'middle' } }
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/inboxes',
+      {
+        name: chatName,
+        channel: 'livechat',
+        config: { colors: { primary: '#112233' }, launcher: { position: 'middle' } }
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('rejects launcher spacing outside the allowed range', () => {
-    cy.api('POST', '/api/v1/inboxes', {
-      name: chatName,
-      channel: 'livechat',
-      config: {
-        colors: { primary: '#112233' },
-        launcher: { position: 'right', spacing: { side: 500, bottom: 10 } }
-      }
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/inboxes',
+      {
+        name: chatName,
+        channel: 'livechat',
+        config: {
+          colors: { primary: '#112233' },
+          launcher: { position: 'right', spacing: { side: 500, bottom: 10 } }
+        }
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('rejects a trusted domain that carries a protocol', () => {
-    cy.api('POST', '/api/v1/inboxes', {
-      name: chatName,
-      channel: 'livechat',
-      config: {
-        colors: { primary: '#112233' },
-        launcher: { position: 'right' },
-        trusted_domains: ['https://acme.example.com']
-      }
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/inboxes',
+      {
+        name: chatName,
+        channel: 'livechat',
+        config: {
+          colors: { primary: '#112233' },
+          launcher: { position: 'right' },
+          trusted_domains: ['https://acme.example.com']
+        }
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('rejects a malformed blocked IP', () => {
-    cy.api('POST', '/api/v1/inboxes', {
-      name: chatName,
-      channel: 'livechat',
-      config: {
-        colors: { primary: '#112233' },
-        launcher: { position: 'right' },
-        blocked_ips: ['999.1.1.1']
-      }
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/inboxes',
+      {
+        name: chatName,
+        channel: 'livechat',
+        config: {
+          colors: { primary: '#112233' },
+          launcher: { position: 'right' },
+          blocked_ips: ['999.1.1.1']
+        }
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('rejects a malformed website URL', () => {
-    cy.api('POST', '/api/v1/inboxes', {
-      name: chatName,
-      channel: 'livechat',
-      config: {
-        colors: { primary: '#112233' },
-        launcher: { position: 'right' },
-        website_url: 'notaurl'
-      }
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/inboxes',
+      {
+        name: chatName,
+        channel: 'livechat',
+        config: {
+          colors: { primary: '#112233' },
+          launcher: { position: 'right' },
+          website_url: 'notaurl'
+        }
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('rejects office hours after assignment without office hours in chat', () => {
-    cy.api('POST', '/api/v1/inboxes', {
-      name: chatName,
-      channel: 'livechat',
-      config: {
-        colors: { primary: '#112233' },
-        launcher: { position: 'right' },
-        show_office_hours_in_chat: false,
-        show_office_hours_after_assignment: true
-      }
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/inboxes',
+      {
+        name: chatName,
+        channel: 'livechat',
+        config: {
+          colors: { primary: '#112233' },
+          launcher: { position: 'right' },
+          show_office_hours_in_chat: false,
+          show_office_hours_after_assignment: true
+        }
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
@@ -403,7 +526,9 @@ describe('API: inboxes', () => {
         colors: { primary: '#445566' },
         launcher: { position: 'left', spacing: { side: 8, bottom: 8 } }
       }
-    }).its('status').should('eq', 200)
+    })
+      .its('status')
+      .should('eq', 200)
 
     cy.api('GET', `/api/v1/inboxes/${chatInboxId}`).then(({ body }) => {
       expect(body.data.name).to.eq(`${chatName}.renamed`)
@@ -424,11 +549,18 @@ describe('API: inboxes', () => {
   })
 
   it('rejects an update of an inbox that does not exist', () => {
-    cy.api('PUT', '/api/v1/inboxes/99999999', {
-      name: 'ghost',
-      channel: 'livechat',
-      config: { colors: { primary: '#112233' }, launcher: { position: 'right' } }
-    }, { failOnStatusCode: false }).its('status').should('be.gte', 400)
+    cy.api(
+      'PUT',
+      '/api/v1/inboxes/99999999',
+      {
+        name: 'ghost',
+        channel: 'livechat',
+        config: { colors: { primary: '#112233' }, launcher: { position: 'right' } }
+      },
+      { failOnStatusCode: false }
+    )
+      .its('status')
+      .should('be.gte', 400)
   })
 
   it('fails on an inbox that does not exist', () => {

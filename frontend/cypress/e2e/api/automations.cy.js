@@ -43,8 +43,8 @@ describe('API: automation rules', () => {
     })
   })
 
-  // HandleCreateAutomationRule runs no validation, a nameless rule is stored happily.
-  it.skip('rejects a create with no name', () => {
+  // Historical regression: HandleCreateAutomationRule runs no validation, a nameless rule is stored happily.
+  it('rejects a create with no name', () => {
     cy.api('POST', '/api/v1/automations/rules', ruleBody({ name: '' }), {
       failOnStatusCode: false
     }).then(({ status, body }) => {
@@ -53,7 +53,7 @@ describe('API: automation rules', () => {
     })
   })
 
-  it.skip('rejects a create with no type', () => {
+  it('rejects a create with no type', () => {
     cy.api('POST', '/api/v1/automations/rules', ruleBody({ type: '' }), {
       failOnStatusCode: false
     }).then(({ status, body }) => {
@@ -62,7 +62,7 @@ describe('API: automation rules', () => {
     })
   })
 
-  it.skip('rejects a create with an unknown type', () => {
+  it('rejects a create with an unknown type', () => {
     cy.api('POST', '/api/v1/automations/rules', ruleBody({ type: 'nonsense' }), {
       failOnStatusCode: false
     }).then(({ status, body }) => {
@@ -71,11 +71,16 @@ describe('API: automation rules', () => {
     })
   })
 
-  // Insert-rule never passes enabled, so a rule asked to start disabled starts enabled.
-  it.skip('honours enabled on create', () => {
-    cy.api('POST', '/api/v1/automations/rules', ruleBody({
-      name: `${name}-disabled`, enabled: false
-    })).then(({ body }) => {
+  // Historical regression: Insert-rule never passes enabled, so a rule asked to start disabled starts enabled.
+  it('honours enabled on create', () => {
+    cy.api(
+      'POST',
+      '/api/v1/automations/rules',
+      ruleBody({
+        name: `${name}-disabled`,
+        enabled: false
+      })
+    ).then(({ body }) => {
       created.push(body.data.id)
       expect(body.data.enabled).to.eq(false)
     })
@@ -105,11 +110,15 @@ describe('API: automation rules', () => {
   })
 
   it('creates a conversation update rule with its events', () => {
-    cy.api('POST', '/api/v1/automations/rules', ruleBody({
-      name: `${name}-update`,
-      type: 'conversation_update',
-      events: ['conversation.status.change']
-    })).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/automations/rules',
+      ruleBody({
+        name: `${name}-update`,
+        type: 'conversation_update',
+        events: ['conversation.status.change']
+      })
+    ).then(({ status, body }) => {
       expect(status).to.eq(200)
       created.push(body.data.id)
       expect(body.data.type).to.eq('conversation_update')
@@ -125,48 +134,60 @@ describe('API: automation rules', () => {
     })
   })
 
-  // The list is filtered by type; without it the handler matches an empty type.
+  // Historical regression: The list is filtered by type; without it the handler matches an empty type.
   it('lists the rule for its type', () => {
     cy.api('GET', '/api/v1/automations/rules?type=new_conversation').then(({ status, body }) => {
       expect(status).to.eq(200)
       const rows = body.data.results || body.data
-      expect(rows.some((r) => r.id === ruleId), 'created rule in list').to.be.true
+      expect(
+        rows.some((r) => r.id === ruleId),
+        'created rule in list'
+      ).to.be.true
     })
   })
 
   it('does not list the rule under another type', () => {
     cy.api('GET', '/api/v1/automations/rules?type=time_trigger').then(({ body }) => {
       const rows = body.data.results || body.data
-      expect(rows.some((r) => r.id === ruleId), 'rule filtered out').to.be.false
+      expect(
+        rows.some((r) => r.id === ruleId),
+        'rule filtered out'
+      ).to.be.false
     })
   })
 
   it('updates the rule', () => {
-    cy.api('PUT', `/api/v1/automations/rules/${ruleId}`, ruleBody({
-      name: `${name}-renamed`,
-      description: 'updated by the api contract spec',
-      enabled: false,
-      rules: [
-        {
-          group_operator: 'AND',
-          groups: [
-            {
-              logical_op: 'AND',
-              rules: [
-                {
-                  field: 'priority',
-                  field_type: 'conversation',
-                  operator: 'equals',
-                  value: '3',
-                  case_sensitive_match: false
-                }
-              ]
-            }
-          ],
-          actions: [{ type: 'set_status', value: ['2'] }]
-        }
-      ]
-    })).its('status').should('eq', 200)
+    cy.api(
+      'PUT',
+      `/api/v1/automations/rules/${ruleId}`,
+      ruleBody({
+        name: `${name}-renamed`,
+        description: 'updated by the api contract spec',
+        enabled: false,
+        rules: [
+          {
+            group_operator: 'AND',
+            groups: [
+              {
+                logical_op: 'AND',
+                rules: [
+                  {
+                    field: 'priority',
+                    field_type: 'conversation',
+                    operator: 'equals',
+                    value: '3',
+                    case_sensitive_match: false
+                  }
+                ]
+              }
+            ],
+            actions: [{ type: 'set_status', value: ['2'] }]
+          }
+        ]
+      })
+    )
+      .its('status')
+      .should('eq', 200)
 
     cy.api('GET', `/api/v1/automations/rules/${ruleId}`).then(({ body }) => {
       expect(body.data.name).to.eq(`${name}-renamed`)
@@ -182,18 +203,14 @@ describe('API: automation rules', () => {
     cy.api('PUT', `/api/v1/automations/rules/${ruleId}/toggle`)
       .its('body.data.enabled')
       .should('eq', true)
-    cy.api('GET', `/api/v1/automations/rules/${ruleId}`)
-      .its('body.data.enabled')
-      .should('eq', true)
+    cy.api('GET', `/api/v1/automations/rules/${ruleId}`).its('body.data.enabled').should('eq', true)
   })
 
   it('updates rule weights', () => {
     cy.api('PUT', '/api/v1/automations/rules/weights', { [ruleId]: 7 })
       .its('status')
       .should('eq', 200)
-    cy.api('GET', `/api/v1/automations/rules/${ruleId}`)
-      .its('body.data.weight')
-      .should('eq', 7)
+    cy.api('GET', `/api/v1/automations/rules/${ruleId}`).its('body.data.weight').should('eq', 7)
   })
 
   it('sets the execution mode for new conversation rules', () => {
@@ -210,9 +227,14 @@ describe('API: automation rules', () => {
   })
 
   it('rejects an unknown execution mode', () => {
-    cy.api('PUT', '/api/v1/automations/rules/execution-mode', { mode: 'nonsense' }, {
-      failOnStatusCode: false
-    }).then(({ status, body }) => {
+    cy.api(
+      'PUT',
+      '/api/v1/automations/rules/execution-mode',
+      { mode: 'nonsense' },
+      {
+        failOnStatusCode: false
+      }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
@@ -224,11 +246,13 @@ describe('API: automation rules', () => {
       .should('be.gte', 400)
   })
 
-  // Update-rule is an upsert on the URL id, so a PUT to a missing id silently creates it.
-  it.skip('fails when updating a rule that does not exist', () => {
+  // Historical regression: Update-rule is an upsert on the URL id, so a PUT to a missing id silently creates it.
+  it('fails when updating a rule that does not exist', () => {
     cy.api('PUT', '/api/v1/automations/rules/98765432', ruleBody({ name: 'ghost' }), {
       failOnStatusCode: false
-    }).its('status').should('be.gte', 400)
+    })
+      .its('status')
+      .should('be.gte', 400)
   })
 
   // Deleting a missing rule returns 200, skipped until the API settles on 404 vs 200.

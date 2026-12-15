@@ -75,11 +75,13 @@ func (o *Manager) Get(id int) (models.OIDC, error) {
 			return oidc, envelope.NewError(envelope.NotFoundError, o.i18n.T("validation.notFoundOidcProvider"), nil)
 		}
 
-		o.lo.Error("error fetching oidc", "error", err)
+		o.lo.Error("error fetching oidc", "category", dbutil.ErrorCategory(err))
 		return oidc, envelope.NewError(envelope.GeneralError, o.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
-	o.decryptOIDC(&oidc)
+	if err := o.decryptOIDC(&oidc); err != nil {
+		return models.OIDC{}, err
+	}
 
 	oidc.SetProviderLogo()
 	rootURL, err := o.setting.GetAppRootURL()
@@ -94,7 +96,7 @@ func (o *Manager) Get(id int) (models.OIDC, error) {
 func (o *Manager) GetAll() ([]models.OIDC, error) {
 	var oidc = make([]models.OIDC, 0)
 	if err := o.q.GetAllOIDC.Select(&oidc); err != nil {
-		o.lo.Error("error fetching oidc", "error", err)
+		o.lo.Error("error fetching oidc", "category", dbutil.ErrorCategory(err))
 		return oidc, envelope.NewError(envelope.GeneralError, o.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
@@ -104,7 +106,9 @@ func (o *Manager) GetAll() ([]models.OIDC, error) {
 		return nil, err
 	}
 
-	o.decryptOIDCSlice(oidc)
+	if err := o.decryptOIDCSlice(oidc); err != nil {
+		return nil, err
+	}
 
 	// Set logo and redirect URL for each record
 	for i := range oidc {
@@ -126,13 +130,19 @@ func (o *Manager) Create(oidc models.OIDC) (models.OIDC, error) {
 		return models.OIDC{}, envelope.NewError(envelope.GeneralError, o.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
+	probe := models.OIDC{ClientID: encryptedClientID, ClientSecret: encryptedClientSecret}
+	if err := o.decryptOIDC(&probe); err != nil {
+		return models.OIDC{}, err
+	}
 	var createdOIDC models.OIDC
 	if err := o.q.InsertOIDC.Get(&createdOIDC, oidc.Name, oidc.Provider, oidc.ProviderURL, encryptedClientID, encryptedClientSecret, oidc.LogoURL); err != nil {
-		o.lo.Error("error inserting oidc", "error", err)
+		o.lo.Error("error inserting oidc", "category", dbutil.ErrorCategory(err))
 		return models.OIDC{}, envelope.NewError(envelope.GeneralError, o.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
-	o.decryptOIDC(&createdOIDC)
+	if err := o.decryptOIDC(&createdOIDC); err != nil {
+		return models.OIDC{}, err
+	}
 
 	return createdOIDC, nil
 }
@@ -158,13 +168,19 @@ func (o *Manager) Update(id int, oidc models.OIDC) (models.OIDC, error) {
 		return models.OIDC{}, envelope.NewError(envelope.GeneralError, o.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
+	probe := models.OIDC{ClientID: encryptedClientID, ClientSecret: encryptedClientSecret}
+	if err := o.decryptOIDC(&probe); err != nil {
+		return models.OIDC{}, err
+	}
 	var updatedOIDC models.OIDC
 	if err := o.q.UpdateOIDC.Get(&updatedOIDC, id, oidc.Name, oidc.Provider, oidc.ProviderURL, encryptedClientID, encryptedClientSecret, oidc.Enabled, oidc.LogoURL); err != nil {
-		o.lo.Error("error updating oidc", "error", err)
+		o.lo.Error("error updating oidc", "category", dbutil.ErrorCategory(err))
 		return models.OIDC{}, envelope.NewError(envelope.GeneralError, o.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
-	o.decryptOIDC(&updatedOIDC)
+	if err := o.decryptOIDC(&updatedOIDC); err != nil {
+		return models.OIDC{}, err
+	}
 
 	return updatedOIDC, nil
 }
@@ -172,7 +188,7 @@ func (o *Manager) Update(id int, oidc models.OIDC) (models.OIDC, error) {
 // Delete deletes a oidc by its id.
 func (o *Manager) Delete(id int) error {
 	if _, err := o.q.DeleteOIDC.Exec(id); err != nil {
-		o.lo.Error("error deleting oidc", "error", err)
+		o.lo.Error("error deleting oidc", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, o.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return nil
@@ -180,6 +196,9 @@ func (o *Manager) Delete(id int) error {
 
 // validateCredentials rejects a blank client id or secret; either one fails every token exchange, locking out OIDC-only agents with nothing to show the admin went wrong.
 func (o *Manager) validateCredentials(oidc models.OIDC) error {
+	if strings.TrimSpace(oidc.Name) == "" {
+		return envelope.NewError(envelope.InputError, "Provider name is required", nil)
+	}
 	if strings.TrimSpace(oidc.ClientID) == "" {
 		return envelope.NewError(envelope.InputError, o.i18n.Ts("globals.messages.empty", "name", "`client_id`"), nil)
 	}
@@ -194,44 +213,38 @@ func (o *Manager) validateCredentials(oidc models.OIDC) error {
 func (o *Manager) encryptOIDC(clientID, clientSecret string) (encClientID, encClientSecret string, err error) {
 	encClientID, err = crypto.Encrypt(clientID, o.encryptionKey)
 	if err != nil {
-		o.lo.Error("error encrypting client_id", "error", err)
+		o.lo.Error("error encrypting client_id", "category", dbutil.ErrorCategory(err))
 		return "", "", err
 	}
 
 	encClientSecret, err = crypto.Encrypt(clientSecret, o.encryptionKey)
 	if err != nil {
-		o.lo.Error("error encrypting client_secret", "error", err)
+		o.lo.Error("error encrypting client_secret", "category", dbutil.ErrorCategory(err))
 		return "", "", err
 	}
 
 	return encClientID, encClientSecret, nil
 }
 
-// Decrypt failures clear the field so the app stays usable across encryption_key rotation.
-func (o *Manager) decryptOIDC(oidc *models.OIDC) {
-	if oidc.ClientID != "" {
-		decrypted, err := crypto.Decrypt(oidc.ClientID, o.encryptionKey)
-		if err != nil {
-			o.lo.Error("error decrypting client_id, clearing field", "error", err, "oidc_id", oidc.ID)
-			oidc.ClientID = ""
-		} else {
-			oidc.ClientID = decrypted
-		}
+// Decryption is all-or-nothing; failed credentials are never sent to a provider.
+func (o *Manager) decryptOIDC(record *models.OIDC) error {
+	id, err := crypto.Decrypt(record.ClientID, o.encryptionKey)
+	if err != nil {
+		return envelope.NewError(envelope.GeneralError, "OIDC credential decryption failed", nil)
 	}
-
-	if oidc.ClientSecret != "" {
-		decrypted, err := crypto.Decrypt(oidc.ClientSecret, o.encryptionKey)
-		if err != nil {
-			o.lo.Error("error decrypting client_secret, clearing field", "error", err, "oidc_id", oidc.ID)
-			oidc.ClientSecret = ""
-		} else {
-			oidc.ClientSecret = decrypted
-		}
+	secret, err := crypto.Decrypt(record.ClientSecret, o.encryptionKey)
+	if err != nil {
+		return envelope.NewError(envelope.GeneralError, "OIDC credential decryption failed", nil)
 	}
+	record.ClientID = id
+	record.ClientSecret = secret
+	return nil
 }
-
-func (o *Manager) decryptOIDCSlice(oidcs []models.OIDC) {
-	for i := range oidcs {
-		o.decryptOIDC(&oidcs[i])
+func (o *Manager) decryptOIDCSlice(records []models.OIDC) error {
+	for i := range records {
+		if err := o.decryptOIDC(&records[i]); err != nil {
+			return err
+		}
 	}
+	return nil
 }

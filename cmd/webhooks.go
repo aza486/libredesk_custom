@@ -71,7 +71,7 @@ func handleCreateWebhook(r *fastglue.Request) error {
 		webhook = models.Webhook{}
 	)
 	if err := r.Decode(&webhook, "json"); err != nil {
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), err.Error(), envelope.InputError)
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), nil, envelope.InputError)
 	}
 
 	// Validate webhook fields
@@ -103,7 +103,7 @@ func handleUpdateWebhook(r *fastglue.Request) error {
 	}
 
 	if err := r.Decode(&webhook, "json"); err != nil {
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), err.Error(), envelope.InputError)
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), nil, envelope.InputError)
 	}
 
 	// Validate webhook fields
@@ -181,6 +181,13 @@ func handleTestWebhook(r *fastglue.Request) error {
 
 // validateWebhook validates the webhook data.
 func validateWebhook(app *App, webhook models.Webhook) error {
+	for _, event := range webhook.Events {
+		switch models.WebhookEvent(event) {
+		case models.EventConversationCreated, models.EventConversationStatusChanged, models.EventConversationTagsChanged, models.EventConversationAssigned, models.EventConversationUnassigned, models.EventMessageCreated, models.EventMessageUpdated:
+		default:
+			return envelope.NewError(envelope.InputError, "Invalid webhook event", nil)
+		}
+	}
 	if webhook.Name == "" {
 		return envelope.NewError(envelope.InputError, app.i18n.Ts("globals.messages.empty", "name", "`name`"), nil)
 	}

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/abhinavxd/libredesk/internal/ai/models"
+	"github.com/abhinavxd/libredesk/internal/dbutil"
 )
 
 // reconcileTags embeds tags missing from the index, re-embeds renamed ones and drops the vectors of deleted tags.
@@ -35,7 +36,7 @@ func (m *Manager) reconcileTags(ctx context.Context) {
 		names := tagNames(stale)
 		vecs, err := m.GetEmbeddingsBatch(ctx, names)
 		if err != nil {
-			m.lo.Error("error embedding tags", "error", err, "count", len(names))
+			m.lo.Error("error embedding tags", "category", dbutil.ErrorCategory(err), "count", len(names))
 			return
 		}
 		for i, t := range stale {
@@ -58,7 +59,7 @@ func (m *Manager) reconcileTags(ctx context.Context) {
 	if err := m.commitEmbeddings(models.SourceTag, touched, chunks); err != nil {
 		return
 	}
-	m.lo.Debug("reindex tags embedded", "embedded", len(chunks), "removed", len(removed), "names", strings.Join(tagNames(stale), ","))
+	m.lo.Debug("reindex tags embedded", "embedded", len(chunks), "removed", len(removed))
 	m.lo.Info("reconciled tag embeddings", "embedded", len(chunks), "removed", len(removed), "total", len(tags))
 }
 
@@ -71,7 +72,7 @@ func (m *Manager) purgeTagEmbeddings() {
 	m.index.removeSourceType(models.SourceTag)
 	m.lo.Debug("reindex tags purged")
 	if _, err := m.q.DeleteEmbeddingsBySourceType.Exec(models.SourceTag); err != nil {
-		m.lo.Error("error deleting tag embeddings", "error", err)
+		m.lo.Error("error deleting tag embeddings", "category", dbutil.ErrorCategory(err))
 	}
 }
 
@@ -97,7 +98,7 @@ func (m *Manager) tagCandidates(ctx context.Context, text string, k int, tags []
 func (m *Manager) getTags() ([]models.TagRef, error) {
 	tags := make([]models.TagRef, 0)
 	if err := m.q.GetTags.Select(&tags); err != nil {
-		m.lo.Error("error fetching tags", "error", err)
+		m.lo.Error("error fetching tags", "category", dbutil.ErrorCategory(err))
 		return nil, err
 	}
 	return tags, nil

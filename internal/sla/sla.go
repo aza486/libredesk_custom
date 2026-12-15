@@ -175,7 +175,7 @@ func (m *Manager) Get(id int) (models.SLAPolicy, error) {
 		if err == sql.ErrNoRows {
 			return sla, envelope.NewError(envelope.NotFoundError, m.i18n.T("validation.notFoundSla"), nil)
 		}
-		m.lo.Error("error fetching SLA", "error", err)
+		m.lo.Error("error fetching SLA", "category", dbutil.ErrorCategory(err))
 		return sla, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return sla, nil
@@ -185,7 +185,7 @@ func (m *Manager) Get(id int) (models.SLAPolicy, error) {
 func (m *Manager) GetAll() ([]models.SLAPolicy, error) {
 	var slas = make([]models.SLAPolicy, 0)
 	if err := m.q.GetAllSLAPolicies.Select(&slas); err != nil {
-		m.lo.Error("error fetching SLAs", "error", err)
+		m.lo.Error("error fetching SLAs", "category", dbutil.ErrorCategory(err))
 		return nil, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return slas, nil
@@ -195,8 +195,8 @@ func (m *Manager) GetAll() ([]models.SLAPolicy, error) {
 func (m *Manager) Create(name, description string, firstResponseTime, resolutionTime, nextResponseTime null.String, notifications models.SlaNotifications) (models.SLAPolicy, error) {
 	var result models.SLAPolicy
 	if err := m.q.InsertSLAPolicy.Get(&result, name, description, firstResponseTime, resolutionTime, nextResponseTime, notifications); err != nil {
-		m.lo.Error("error inserting SLA", "error", err)
-		return models.SLAPolicy{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
+		m.lo.Error("error inserting SLA", "category", dbutil.ErrorCategory(err))
+		return models.SLAPolicy{}, dbutil.WriteError(err)
 	}
 	return result, nil
 }
@@ -205,8 +205,8 @@ func (m *Manager) Create(name, description string, firstResponseTime, resolution
 func (m *Manager) Update(id int, name, description string, firstResponseTime, resolutionTime, nextResponseTime null.String, notifications models.SlaNotifications) (models.SLAPolicy, error) {
 	var result models.SLAPolicy
 	if err := m.q.UpdateSLAPolicy.Get(&result, id, name, description, firstResponseTime, resolutionTime, nextResponseTime, notifications); err != nil {
-		m.lo.Error("error updating SLA", "error", err)
-		return models.SLAPolicy{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
+		m.lo.Error("error updating SLA", "category", dbutil.ErrorCategory(err))
+		return models.SLAPolicy{}, dbutil.WriteError(err)
 	}
 	return result, nil
 }
@@ -214,7 +214,7 @@ func (m *Manager) Update(id int, name, description string, firstResponseTime, re
 // Delete deletes an SLA policy.
 func (m *Manager) Delete(id int) error {
 	if _, err := m.q.DeleteSLAPolicy.Exec(id); err != nil {
-		m.lo.Error("error deleting SLA", "error", err)
+		m.lo.Error("error deleting SLA", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return nil
@@ -278,7 +278,7 @@ func (m *Manager) ApplySLA(startTime time.Time, conversationID, assignedTeamID, 
 
 	// Outcomes that already occurred can be a whole tick ahead of their stamps; judge the outgoing SLA now or apply-sla discards them.
 	if err := m.EvaluateConversationSLA(conversationID); err != nil {
-		m.lo.Error("error evaluating pending SLA before re-apply", "conversation_id", conversationID, "error", err)
+		m.lo.Error("error evaluating pending SLA before re-apply", "conversation_id", conversationID, "category", dbutil.ErrorCategory(err))
 		return sla, fmt.Errorf("evaluating pending SLA before re-apply: %w", err)
 	}
 
@@ -290,7 +290,7 @@ func (m *Manager) ApplySLA(startTime time.Time, conversationID, assignedTeamID, 
 		deadlines.FirstResponse,
 		deadlines.Resolution,
 	).Scan(&appliedSLAID); err != nil {
-		m.lo.Error("error applying SLA", "error", err)
+		m.lo.Error("error applying SLA", "category", dbutil.ErrorCategory(err))
 		return sla, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
@@ -312,7 +312,7 @@ func (m *Manager) CreateNextResponseSLAEvent(conversationID, appliedSLAID, slaPo
 		if err == sql.ErrNoRows {
 			return time.Time{}, fmt.Errorf("SLA policy not found: %d", slaPolicyID)
 		}
-		m.lo.Error("error fetching SLA policy", "error", err)
+		m.lo.Error("error fetching SLA policy", "category", dbutil.ErrorCategory(err))
 		return time.Time{}, fmt.Errorf("fetching SLA policy: %w", err)
 	}
 
@@ -328,7 +328,7 @@ func (m *Manager) CreateNextResponseSLAEvent(conversationID, appliedSLAID, slaPo
 	// Calculate the deadline for the next response SLA event.
 	deadlines, err := m.GetDeadlines(time.Now(), slaPolicy.ID, assignedTeamID)
 	if err != nil {
-		m.lo.Error("error calculating deadlines for next response SLA event", "error", err)
+		m.lo.Error("error calculating deadlines for next response SLA event", "category", dbutil.ErrorCategory(err))
 		return time.Time{}, fmt.Errorf("calculating deadlines for next response SLA event: %w", err)
 	}
 
@@ -352,7 +352,7 @@ func (m *Manager) CreateNextResponseSLAEvent(conversationID, appliedSLAID, slaPo
 			return time.Time{}, ErrUnmetSLAEventAlreadyExists
 		}
 		m.lo.Error("error inserting SLA event",
-			"error", err,
+			"category", dbutil.ErrorCategory(err),
 			"conversation_id", conversationID,
 			"applied_sla_id", appliedSLAID,
 		)
@@ -361,7 +361,7 @@ func (m *Manager) CreateNextResponseSLAEvent(conversationID, appliedSLAID, slaPo
 
 	if err := m.RecomputeConversationNextSLADeadline(conversationID); err != nil {
 		m.lo.Error("error updating conversation next SLA deadline",
-			"error", err,
+			"category", dbutil.ErrorCategory(err),
 			"conversation_id", conversationID,
 			"applied_sla_id", appliedSLAID,
 		)
@@ -402,7 +402,7 @@ func (m *Manager) EvaluateConversationSLA(conversationID int) error {
 	var current models.AppliedSLA
 	if err := m.q.GetPendingAppliedSLAByConv.Get(&current, conversationID); err != nil {
 		if err != sql.ErrNoRows {
-			m.lo.Error("error fetching pending SLA for evaluation", "conversation_id", conversationID, "error", err)
+			m.lo.Error("error fetching pending SLA for evaluation", "conversation_id", conversationID, "category", dbutil.ErrorCategory(err))
 			return fmt.Errorf("fetching pending SLA for evaluation: %w", err)
 		}
 	} else if current.FirstResponseDeadlineAt.Valid || current.ResolutionDeadlineAt.Valid {
@@ -428,11 +428,11 @@ func (m *Manager) SetLatestSLAEventMetAt(appliedSLAID int, metric string) (time.
 			m.lo.Info("no SLA event found for applied SLA and metric to update `met_at` timestamp", "applied_sla_id", appliedSLAID, "metric", metric)
 			return metAt, ErrLatestSLAEventNotFound
 		}
-		m.lo.Error("error marking SLA event as met", "error", err)
+		m.lo.Error("error marking SLA event as met", "category", dbutil.ErrorCategory(err))
 		return metAt, fmt.Errorf("marking SLA event as met: %w", err)
 	}
 	if err := m.RecomputeConversationNextSLADeadline(conversationID); err != nil {
-		m.lo.Error("error updating conversation next SLA deadline", "conversation_id", conversationID, "applied_sla_id", appliedSLAID, "error", err)
+		m.lo.Error("error updating conversation next SLA deadline", "conversation_id", conversationID, "applied_sla_id", appliedSLAID, "category", dbutil.ErrorCategory(err))
 	}
 	return metAt, nil
 }
@@ -442,7 +442,7 @@ func (m *Manager) evaluatePendingSLAEvents(ctx context.Context) error {
 	var slaEvents []models.SLAEvent
 	m.lo.Info("fetching pending SLA events")
 	if err := m.q.GetPendingSLAEvents.SelectContext(ctx, &slaEvents); err != nil {
-		m.lo.Error("error fetching pending SLA events", "error", err)
+		m.lo.Error("error fetching pending SLA events", "category", dbutil.ErrorCategory(err))
 		return fmt.Errorf("fetching pending SLA events: %w", err)
 	}
 	if len(slaEvents) > 0 {
@@ -475,7 +475,7 @@ func (m *Manager) evaluatePendingSLAEvents(ctx context.Context) error {
 		if (event.MetAt.Valid && event.MetAt.Time.After(event.DeadlineAt)) || (time.Now().After(event.DeadlineAt) && !event.MetAt.Valid) {
 			hasBreached = true
 			if _, err := m.q.UpdateSLAEventAsBreached.Exec(event.ID); err != nil {
-				m.lo.Error("error marking SLA event as breached", "error", err)
+				m.lo.Error("error marking SLA event as breached", "category", dbutil.ErrorCategory(err))
 				continue
 			}
 			settledConvIDs = append(settledConvIDs, event.ConversationID)
@@ -484,7 +484,7 @@ func (m *Manager) evaluatePendingSLAEvents(ctx context.Context) error {
 		// Met at before the deadline - mark event met.
 		if event.MetAt.Valid && event.MetAt.Time.Before(event.DeadlineAt) {
 			if _, err := m.q.UpdateSLAEventAsMet.Exec(event.ID); err != nil {
-				m.lo.Error("error marking SLA event as met", "error", err)
+				m.lo.Error("error marking SLA event as met", "category", dbutil.ErrorCategory(err))
 				continue
 			}
 			settledConvIDs = append(settledConvIDs, event.ConversationID)
@@ -498,7 +498,7 @@ func (m *Manager) evaluatePendingSLAEvents(ctx context.Context) error {
 				var err error
 				slaPolicy, err = m.Get(event.SlaPolicyID)
 				if err != nil {
-					m.lo.Error("error fetching SLA policy", "error", err)
+					m.lo.Error("error fetching SLA policy", "category", dbutil.ErrorCategory(err))
 					continue
 				}
 				slaPolicyCache[event.SlaPolicyID] = slaPolicy
@@ -532,7 +532,7 @@ func (m *Manager) runSLAEvaluation(ctx context.Context, interval time.Duration) 
 			return
 		case <-ticker.C:
 			if err := m.evaluatePendingSLAs(ctx); err != nil {
-				m.lo.Error("error processing pending SLAs", "error", err)
+				m.lo.Error("error processing pending SLAs", "category", dbutil.ErrorCategory(err))
 			}
 		}
 	}
@@ -550,7 +550,7 @@ func (m *Manager) runSLAEventEvaluation(ctx context.Context, interval time.Durat
 			return
 		case <-ticker.C:
 			if err := m.evaluatePendingSLAEvents(ctx); err != nil {
-				m.lo.Error("error marking SLA events as breached", "error", err)
+				m.lo.Error("error marking SLA events as breached", "category", dbutil.ErrorCategory(err))
 			}
 		}
 	}
@@ -571,7 +571,7 @@ func (m *Manager) SendNotifications(ctx context.Context) error {
 				if err == ctx.Err() {
 					return err
 				}
-				m.lo.Error("error fetching scheduled SLA notifications", "error", err)
+				m.lo.Error("error fetching scheduled SLA notifications", "category", dbutil.ErrorCategory(err))
 			} else if len(notifications) > 0 {
 				m.lo.Info("found scheduled SLA notifications", "count", len(notifications))
 				for _, notification := range notifications {
@@ -579,7 +579,7 @@ func (m *Manager) SendNotifications(ctx context.Context) error {
 						return ctx.Err()
 					}
 					if err := m.SendNotification(notification); err != nil {
-						m.lo.Error("error sending notification", "error", err)
+						m.lo.Error("error sending notification", "category", dbutil.ErrorCategory(err))
 					}
 				}
 			}
@@ -596,12 +596,12 @@ func (m *Manager) SendNotification(scheduledNotification models.ScheduledSLANoti
 	)
 	if scheduledNotification.SlaEventID.Int != 0 {
 		if err := m.q.GetSLAEvent.Get(&slaEvent, scheduledNotification.SlaEventID.Int); err != nil {
-			m.lo.Error("error fetching SLA event", "error", err)
+			m.lo.Error("error fetching SLA event", "category", dbutil.ErrorCategory(err))
 			return fmt.Errorf("fetching SLA event for notification: %w", err)
 		}
 	}
 	if err := m.q.GetAppliedSLA.Get(&appliedSLA, scheduledNotification.AppliedSLAID); err != nil {
-		m.lo.Error("error fetching applied SLA", "error", err)
+		m.lo.Error("error fetching applied SLA", "category", dbutil.ErrorCategory(err))
 		return fmt.Errorf("fetching applied SLA for notification: %w", err)
 	}
 
@@ -609,7 +609,7 @@ func (m *Manager) SendNotification(scheduledNotification models.ScheduledSLANoti
 	if appliedSLA.ConversationStatusCategory == cstatusmodels.CategoryResolved {
 		m.lo.Info("marking sla notification as processed as the conversation is in a resolved-category status", "status", appliedSLA.ConversationStatus, "scheduled_notification_id", scheduledNotification.ID)
 		if _, err := m.q.UpdateSLANotificationProcessed.Exec(scheduledNotification.ID); err != nil {
-			m.lo.Error("error marking notification as processed", "error", err)
+			m.lo.Error("error marking notification as processed", "category", dbutil.ErrorCategory(err))
 		}
 		return nil
 	}
@@ -622,7 +622,7 @@ func (m *Manager) SendNotification(scheduledNotification models.ScheduledSLANoti
 			if appliedSLA.FirstResponseMetAt.Valid {
 				m.lo.Info("skipping notification as first response is already met", "applied_sla_id", appliedSLA.ID)
 				if _, err := m.q.UpdateSLANotificationProcessed.Exec(scheduledNotification.ID); err != nil {
-					m.lo.Error("error marking notification as processed", "error", err)
+					m.lo.Error("error marking notification as processed", "category", dbutil.ErrorCategory(err))
 				}
 				continue
 			}
@@ -630,7 +630,7 @@ func (m *Manager) SendNotification(scheduledNotification models.ScheduledSLANoti
 			if appliedSLA.ResolutionMetAt.Valid {
 				m.lo.Info("skipping notification as resolution is already met", "applied_sla_id", appliedSLA.ID)
 				if _, err := m.q.UpdateSLANotificationProcessed.Exec(scheduledNotification.ID); err != nil {
-					m.lo.Error("error marking notification as processed", "error", err)
+					m.lo.Error("error marking notification as processed", "category", dbutil.ErrorCategory(err))
 				}
 				continue
 			}
@@ -642,7 +642,7 @@ func (m *Manager) SendNotification(scheduledNotification models.ScheduledSLANoti
 			if slaEvent.MetAt.Valid {
 				m.lo.Info("skipping notification as next response is already met", "applied_sla_id", appliedSLA.ID)
 				if _, err := m.q.UpdateSLANotificationProcessed.Exec(scheduledNotification.ID); err != nil {
-					m.lo.Error("error marking notification as processed", "error", err)
+					m.lo.Error("error marking notification as processed", "category", dbutil.ErrorCategory(err))
 				}
 				continue
 			}
@@ -656,23 +656,23 @@ func (m *Manager) SendNotification(scheduledNotification models.ScheduledSLANoti
 		if recipientS == "assigned_user" {
 			recipientID = appliedSLA.ConversationAssignedUserID.Int
 		} else if err != nil {
-			m.lo.Error("error parsing recipient ID", "error", err, "recipient_id", recipientS)
+			m.lo.Error("error parsing recipient ID", "category", dbutil.ErrorCategory(err), "recipient_id", recipientS)
 			continue
 		}
 
 		// Recipient not found?
 		if recipientID == 0 {
 			if _, err := m.q.UpdateSLANotificationProcessed.Exec(scheduledNotification.ID); err != nil {
-				m.lo.Error("error marking notification as processed", "error", err)
+				m.lo.Error("error marking notification as processed", "category", dbutil.ErrorCategory(err))
 			}
 			continue
 		}
 
 		agent, err := m.userStore.GetAgent(recipientID, "")
 		if err != nil {
-			m.lo.Error("error fetching agent for SLA notification", "recipient_id", recipientID, "error", err)
+			m.lo.Error("error fetching agent for SLA notification", "recipient_id", recipientID, "category", dbutil.ErrorCategory(err))
 			if _, err := m.q.UpdateSLANotificationProcessed.Exec(scheduledNotification.ID); err != nil {
-				m.lo.Error("error marking notification as processed", "error", err)
+				m.lo.Error("error marking notification as processed", "category", dbutil.ErrorCategory(err))
 			}
 			continue
 		}
@@ -753,7 +753,7 @@ func (m *Manager) SendNotification(scheduledNotification models.ScheduledSLANoti
 			})
 
 		if err != nil {
-			m.lo.Error("error rendering email template", "template", template.TmplConversationAssigned, "scheduled_notification_id", scheduledNotification.ID, "error", err)
+			m.lo.Error("error rendering email template", "template", template.TmplConversationAssigned, "scheduled_notification_id", scheduledNotification.ID, "category", dbutil.ErrorCategory(err))
 			continue
 		}
 
@@ -794,7 +794,7 @@ func (m *Manager) SendNotification(scheduledNotification models.ScheduledSLANoti
 
 		// Mark the notification as processed.
 		if _, err := m.q.UpdateSLANotificationProcessed.Exec(scheduledNotification.ID); err != nil {
-			m.lo.Error("error marking notification as processed", "error", err)
+			m.lo.Error("error marking notification as processed", "category", dbutil.ErrorCategory(err))
 		}
 	}
 	return nil
@@ -851,7 +851,7 @@ func (m *Manager) getBusinessHoursAndTimezone(assignedTeamID int) (bmodels.Busin
 			m.lo.Warn("business hours not found", "team_id", assignedTeamID)
 			return bh, "", fmt.Errorf("business hours not found")
 		}
-		m.lo.Error("error fetching business hours for SLA", "error", err)
+		m.lo.Error("error fetching business hours for SLA", "category", dbutil.ErrorCategory(err))
 		return bh, "", err
 	}
 	return bh, timezone, nil
@@ -867,7 +867,7 @@ func (m *Manager) createNotificationSchedule(notifications models.SlaNotificatio
 		}
 		m.lo.Info("scheduling SLA notification", "send_at", sendAt, "applied_sla_id", appliedSLAID, "metric", metric, "type", notifType, "recipients", recipients)
 		if _, err := m.q.InsertScheduledSLANotification.Exec(appliedSLAID, slaEventID, metric, notifType, pq.Array(recipients), sendAt); err != nil {
-			m.lo.Error("error inserting scheduled SLA notification", "error", err)
+			m.lo.Error("error inserting scheduled SLA notification", "category", dbutil.ErrorCategory(err))
 		}
 	}
 
@@ -878,7 +878,7 @@ func (m *Manager) createNotificationSchedule(notifications models.SlaNotificatio
 			if d, err := time.ParseDuration(notif.TimeDelay); err == nil {
 				delayDur = d
 			} else {
-				m.lo.Error("error parsing sla notification delay", "error", err)
+				m.lo.Error("error parsing sla notification delay", "category", dbutil.ErrorCategory(err))
 				continue
 			}
 		}
@@ -917,7 +917,7 @@ func (m *Manager) evaluatePendingSLAs(ctx context.Context) error {
 	var pendingSLAs []models.AppliedSLA
 	m.lo.Info("fetching pending applied SLAs")
 	if err := m.q.GetPendingAppliedSLA.SelectContext(ctx, &pendingSLAs); err != nil {
-		m.lo.Error("error fetching pending SLAs", "error", err)
+		m.lo.Error("error fetching pending SLAs", "category", dbutil.ErrorCategory(err))
 		return err
 	}
 	m.lo.Info("fetched pending applied SLAs", "count", len(pendingSLAs))
@@ -927,7 +927,7 @@ func (m *Manager) evaluatePendingSLAs(ctx context.Context) error {
 			return ctx.Err()
 		default:
 			if _, err := m.evaluateSLA(sla); err != nil {
-				m.lo.Error("error evaluating SLA", "error", err)
+				m.lo.Error("error evaluating SLA", "category", dbutil.ErrorCategory(err))
 			}
 		}
 	}
@@ -935,7 +935,7 @@ func (m *Manager) evaluatePendingSLAs(ctx context.Context) error {
 	// Now put Applied SLAs to terminal status.
 	var settledConvIDs []int
 	if err := m.q.CloseSettledAppliedSLAs.SelectContext(ctx, &settledConvIDs); err != nil {
-		m.lo.Error("error closing settled SLAs", "error", err)
+		m.lo.Error("error closing settled SLAs", "category", dbutil.ErrorCategory(err))
 		return err
 	}
 	m.recomputeDeadlinesInBatches(settledConvIDs)
@@ -1020,7 +1020,7 @@ func (m *Manager) handleSLABreach(appliedSLAID, slaPolicyID int, metric string) 
 	// Schedule notification for the breach if there are any.
 	sla, err := m.Get(slaPolicyID)
 	if err != nil {
-		m.lo.Error("error fetching SLA for scheduling breach notification", "error", err)
+		m.lo.Error("error fetching SLA for scheduling breach notification", "category", dbutil.ErrorCategory(err))
 		return err
 	}
 
@@ -1046,7 +1046,7 @@ func (m *Manager) recomputeDeadlinesInBatches(conversationIDs []int) {
 	for start := 0; start < len(conversationIDs); start += deadlineRecomputeBatchSize {
 		batch := conversationIDs[start:min(start+deadlineRecomputeBatchSize, len(conversationIDs))]
 		if err := m.RecomputeConversationNextSLADeadline(batch...); err != nil {
-			m.lo.Error("error updating conversation next SLA deadlines", "conversation_ids", batch, "error", err)
+			m.lo.Error("error updating conversation next SLA deadlines", "conversation_ids", batch, "category", dbutil.ErrorCategory(err))
 		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	uuidutil "github.com/google/uuid"
 	"io"
 	"slices"
 	"strconv"
@@ -525,6 +526,11 @@ func (c *Manager) initializeCustomerVisibility(attrs map[string]any) error {
 
 // GetConversation retrieves a conversation by its ID or UUID.
 func (c *Manager) GetConversation(id int, uuid, refNum string) (models.Conversation, error) {
+	if uuid != "" {
+		if _, err := uuidutil.Parse(uuid); err != nil {
+			return models.Conversation{}, envelope.NewError(envelope.InputError, "Invalid conversation UUID", nil)
+		}
+	}
 	var conversation models.Conversation
 	var uuidParam any
 	if uuid != "" {
@@ -1449,6 +1455,13 @@ func (c *Manager) UpdateConversationPriority(uuid string, priorityID int, priori
 		priority = p.Name
 	}
 
+	var priorityExists bool
+	if err := c.db.Get(&priorityExists, `SELECT EXISTS(SELECT 1 FROM conversation_priorities WHERE name=$1)`, priority); err != nil {
+		return dbutil.WriteError(err)
+	}
+	if !priorityExists {
+		return envelope.NewError(envelope.InputError, "Unknown conversation priority", nil)
+	}
 	// Return early on a no-op write, else automation rules acting on the priority change event re-trigger themselves.
 	if previousConversation.Priority.String == priority {
 		c.lo.Debug("no priority update: conversation priority unchanged", "uuid", uuid, "priority", priority)
@@ -1484,6 +1497,13 @@ func (c *Manager) UpdateConversationStatus(uuid string, statusID int, status, sn
 		status = s.Name
 	}
 
+	var statusExists bool
+	if err := c.db.Get(&statusExists, `SELECT EXISTS(SELECT 1 FROM conversation_statuses WHERE name=$1)`, status); err != nil {
+		return dbutil.WriteError(err)
+	}
+	if !statusExists {
+		return envelope.NewError(envelope.InputError, "Unknown conversation status", nil)
+	}
 	if status == models.StatusSnoozed && snoozeDur == "" {
 		return envelope.NewError(envelope.InputError, c.i18n.T("validation.invalidSnoozeDuration"), nil)
 	}
@@ -1871,8 +1891,8 @@ func (m *Manager) ApplySLA(conversation models.Conversation, policyID int, actor
 func (m *Manager) ApplyAction(action amodels.RuleAction, conv models.Conversation, user umodels.User) error {
 	// CSAT has no value; notify carries its data in dedicated fields.
 	if len(action.Value) == 0 && action.Type != amodels.ActionSendCSAT && action.Type != amodels.ActionNotify {
-		m.lo.Warn("empty value for action", "type", action.Type, "conversation_uuid", conv.UUID)
-		return fmt.Errorf("empty value for action %s", action.Type)
+		m.lo.Warn("empty value for action", "category", "invalid_action", "conversation_uuid", conv.UUID)
+		return fmt.Errorf("empty value for action")
 	}
 
 	// Fall back to system user if user is not provided.
@@ -1888,8 +1908,7 @@ func (m *Manager) ApplyAction(action amodels.RuleAction, conv models.Conversatio
 	}
 
 	m.lo.Debug("executing action",
-		"type", action.Type,
-		"value", action.Value,
+		"category", "action_execution",
 		"conv_uuid", conv.UUID,
 		"user_id", user.ID,
 	)
@@ -1996,7 +2015,7 @@ func (m *Manager) ApplyAction(action amodels.RuleAction, conv models.Conversatio
 		}
 		return m.notifyAutomation(subject, message, action.Recipients, conv)
 	default:
-		return fmt.Errorf("unknown action: %s", action.Type)
+		return fmt.Errorf("unknown action")
 	}
 	return nil
 }

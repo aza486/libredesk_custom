@@ -15,6 +15,7 @@ import (
 	"github.com/abhinavxd/libredesk/internal/attachment"
 	cmodels "github.com/abhinavxd/libredesk/internal/conversation/models"
 	statusmodels "github.com/abhinavxd/libredesk/internal/conversation/status/models"
+	"github.com/abhinavxd/libredesk/internal/dbutil"
 	imageutil "github.com/abhinavxd/libredesk/internal/image"
 
 	"github.com/abhinavxd/libredesk/internal/stringutil"
@@ -102,7 +103,7 @@ func (m *Manager) worker(ctx context.Context) {
 func (m *Manager) handleWithRecover(ctx context.Context, convID int) {
 	defer func() {
 		if r := recover(); r != nil {
-			m.lo.Error("recovered from panic in ai agent worker", "conversation_id", convID, "panic", r)
+			m.lo.Error("recovered from panic in ai agent worker", "conversation_id", convID, "category", "panic_recovered")
 		}
 	}()
 	m.handle(ctx, convID)
@@ -159,12 +160,12 @@ func (m *Manager) enqueue(convID int) {
 func (m *Manager) handoffByConvID(convID int, reason string) {
 	defer func() {
 		if r := recover(); r != nil {
-			m.lo.Error("recovered from panic handing off dropped ai job", "conversation_id", convID, "panic", r)
+			m.lo.Error("recovered from panic handing off dropped ai job", "conversation_id", convID, "category", "panic_recovered")
 		}
 	}()
 	conv, err := m.convo.GetConversation(convID, "", "")
 	if err != nil {
-		m.lo.Error("error loading conversation to hand off dropped ai job", "conversation_id", convID, "error", err)
+		m.lo.Error("error loading conversation to hand off dropped ai job", "conversation_id", convID, "category", dbutil.ErrorCategory(err))
 		return
 	}
 	if !conv.AssignedUserID.Valid {
@@ -173,7 +174,7 @@ func (m *Manager) handoffByConvID(convID int, reason string) {
 	assistant, err := m.GetAssistantByUserID(int(conv.AssignedUserID.Int))
 	if err != nil {
 		if err != sql.ErrNoRows {
-			m.lo.Error("error loading assistant to hand off dropped ai job", "conversation_id", convID, "error", err)
+			m.lo.Error("error loading assistant to hand off dropped ai job", "conversation_id", convID, "category", dbutil.ErrorCategory(err))
 		}
 		return
 	}
@@ -197,7 +198,7 @@ func (m *Manager) markDone(convID int) {
 func (m *Manager) handle(ctx context.Context, convID int) {
 	conv, err := m.convo.GetConversation(convID, "", "")
 	if err != nil {
-		m.lo.Error("error fetching conversation for ai agent", "conversation_id", convID, "error", err)
+		m.lo.Error("error fetching conversation for ai agent", "conversation_id", convID, "category", dbutil.ErrorCategory(err))
 		return
 	}
 	if !conv.AssignedUserID.Valid {
@@ -206,7 +207,7 @@ func (m *Manager) handle(ctx context.Context, convID int) {
 	assistant, err := m.GetAssistantByUserID(int(conv.AssignedUserID.Int))
 	if err != nil {
 		if err != sql.ErrNoRows {
-			m.lo.Error("error fetching assistant for ai agent", "conversation_id", convID, "user_id", conv.AssignedUserID.Int, "error", err)
+			m.lo.Error("error fetching assistant for ai agent", "conversation_id", convID, "user_id", conv.AssignedUserID.Int, "category", dbutil.ErrorCategory(err))
 		}
 		return
 	}
@@ -221,7 +222,7 @@ func (m *Manager) handle(ctx context.Context, convID int) {
 	private := false
 	msgs, _, err := m.convo.GetConversationMessages(conv.UUID, 1, m.maxHistoryMessages, &private, []string{cmodels.MessageIncoming, cmodels.MessageOutgoing})
 	if err != nil {
-		m.lo.Error("error fetching messages for ai agent", "conversation_uuid", conv.UUID, "error", err)
+		m.lo.Error("error fetching messages for ai agent", "conversation_uuid", conv.UUID, "category", dbutil.ErrorCategory(err))
 		return
 	}
 	slices.Reverse(msgs)
@@ -251,7 +252,7 @@ func (m *Manager) handle(ctx context.Context, convID int) {
 	// capped conversation to the assistant gives it a fresh budget instead of bouncing straight back.
 	var turns int
 	if err := m.q.CountAITurns.Get(&turns, conv.ID, assistant.UserID); err != nil {
-		m.lo.Error("error counting ai turns", "conversation_id", conv.ID, "error", err)
+		m.lo.Error("error counting ai turns", "conversation_id", conv.ID, "category", dbutil.ErrorCategory(err))
 		m.handoff(conv, assistant, m.i18n.T("ai.agent.handoffError"))
 		return
 	}
@@ -344,7 +345,7 @@ func (m *Manager) handle(ctx context.Context, convID int) {
 		}
 	}
 	if err != nil {
-		m.lo.Error("error running ai agent", "conversation_uuid", conv.UUID, "error", err)
+		m.lo.Error("error running ai agent", "conversation_uuid", conv.UUID, "category", dbutil.ErrorCategory(err))
 		if !outcome.handedOff {
 			m.handoff(conv, assistant, m.i18n.T("ai.agent.handoffError"))
 		}
@@ -387,7 +388,7 @@ func (m *Manager) handle(ctx context.Context, convID int) {
 // resolve runs after the reply is queued so the CSAT survey sent on resolve follows the answer.
 func (m *Manager) resolve(conv cmodels.Conversation, assistant models.Assistant) {
 	if err := m.convo.UpdateConversationStatus(conv.UUID, 0, cmodels.StatusResolved, "", m.actorUser(assistant)); err != nil {
-		m.lo.Error("error resolving conversation", "conversation_uuid", conv.UUID, "error", err)
+		m.lo.Error("error resolving conversation", "conversation_uuid", conv.UUID, "category", dbutil.ErrorCategory(err))
 		return
 	}
 	m.recordEvent(assistant.ID, conv.ID, "resolve")
@@ -425,7 +426,7 @@ func (m *Manager) postReply(conv cmodels.Conversation, assistant models.Assistan
 	}
 	meta["ai_assistant_id"] = assistant.ID
 	if _, err := m.convo.QueueReply(nil, conv.InboxID, assistant.UserID, conv.ContactID, conv.UUID, stringutil.Markdown2HTML(text), to, nil, nil, meta); err != nil {
-		m.lo.Error("error sending assistant reply", "conversation_uuid", conv.UUID, "error", err)
+		m.lo.Error("error sending assistant reply", "conversation_uuid", conv.UUID, "category", dbutil.ErrorCategory(err))
 		return err
 	}
 	return nil
@@ -439,12 +440,12 @@ func (m *Manager) handoff(conv cmodels.Conversation, assistant models.Assistant,
 		note = m.i18n.T("ai.agent.handoffDefault")
 	}
 	if _, err := m.convo.SendPrivateNote(nil, assistant.UserID, conv.UUID, note, nil); err != nil {
-		m.lo.Error("error posting handoff note", "conversation_uuid", conv.UUID, "error", err)
+		m.lo.Error("error posting handoff note", "conversation_uuid", conv.UUID, "category", dbutil.ErrorCategory(err))
 	}
 	movedToTeam := false
 	if assistant.FallbackTeamID.Valid {
 		if err := m.convo.UpdateConversationTeamAssignee(conv.UUID, int(assistant.FallbackTeamID.Int), actor); err != nil {
-			m.lo.Error("error assigning fallback team", "conversation_uuid", conv.UUID, "error", err)
+			m.lo.Error("error assigning fallback team", "conversation_uuid", conv.UUID, "category", dbutil.ErrorCategory(err))
 		} else {
 			movedToTeam = true
 		}
@@ -457,7 +458,7 @@ func (m *Manager) handoff(conv cmodels.Conversation, assistant models.Assistant,
 		}
 	}
 	if err := m.convo.RemoveConversationAssignee(conv.UUID, cmodels.AssigneeTypeUser, actor); err != nil {
-		m.lo.Error("error unassigning assistant on handoff", "conversation_uuid", conv.UUID, "error", err)
+		m.lo.Error("error unassigning assistant on handoff", "conversation_uuid", conv.UUID, "category", dbutil.ErrorCategory(err))
 		if !movedToTeam {
 			return
 		}
@@ -647,7 +648,7 @@ func (m *Manager) recentContactConversations(conv cmodels.Conversation, verified
 	}
 	recent := []models.RecentConversation{}
 	if err := m.q.GetRecentContactConvos.Select(&recent, conv.ContactID, conv.ID, recentConversationDays, maxRecentConversations); err != nil {
-		m.lo.Error("error fetching recent contact conversations for ai agent", "conversation_uuid", conv.UUID, "error", err)
+		m.lo.Error("error fetching recent contact conversations for ai agent", "conversation_uuid", conv.UUID, "category", dbutil.ErrorCategory(err))
 		return nil
 	}
 	return recent
@@ -661,7 +662,7 @@ func (m *Manager) assistantHasVerifiedTool(a models.Assistant) bool {
 	}
 	tools, err := m.ai.GetEnabledToolsByIDs(a.ToolIDs)
 	if err != nil {
-		m.lo.Error("error fetching assistant tools for verification check", "assistant_id", a.ID, "error", err)
+		m.lo.Error("error fetching assistant tools for verification check", "assistant_id", a.ID, "category", dbutil.ErrorCategory(err))
 		return true
 	}
 	for _, t := range tools {
@@ -675,12 +676,12 @@ func (m *Manager) assistantHasVerifiedTool(a models.Assistant) bool {
 func (m *Manager) encodeAttachmentImage(att attachment.Attachment) (aimodels.ChatImage, bool) {
 	blob, err := m.media.GetBlob(att.UUID)
 	if err != nil {
-		m.lo.Error("error reading attachment for ai agent", "uuid", att.UUID, "error", err)
+		m.lo.Error("error reading attachment for ai agent", "uuid", att.UUID, "category", dbutil.ErrorCategory(err))
 		return aimodels.ChatImage{}, false
 	}
 	data, mediaType, err := imageutil.EncodeForLLM(blob)
 	if err != nil {
-		m.lo.Warn("could not encode attachment image for ai agent", "uuid", att.UUID, "error", err)
+		m.lo.Warn("could not encode attachment image for ai agent", "uuid", att.UUID, "category", dbutil.ErrorCategory(err))
 		return aimodels.ChatImage{}, false
 	}
 	m.lo.Debug("ai agent encoded image", "uuid", att.UUID, "raw_bytes", len(blob), "encoded_b64", len(data))

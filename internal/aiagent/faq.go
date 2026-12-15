@@ -10,6 +10,7 @@ import (
 	aimodels "github.com/abhinavxd/libredesk/internal/ai/models"
 	"github.com/abhinavxd/libredesk/internal/aiagent/models"
 	cmodels "github.com/abhinavxd/libredesk/internal/conversation/models"
+	"github.com/abhinavxd/libredesk/internal/dbutil"
 	"github.com/abhinavxd/libredesk/internal/envelope"
 )
 
@@ -57,7 +58,7 @@ func (m *Manager) HandleConversationResolved(conversationID int) {
 func (m *Manager) GetFAQSuggestions(status string) ([]models.FAQSuggestion, error) {
 	items := []models.FAQSuggestion{}
 	if err := m.q.GetFAQSuggestions.Select(&items, status); err != nil {
-		m.lo.Error("error fetching faq suggestions", "error", err)
+		m.lo.Error("error fetching faq suggestions", "category", dbutil.ErrorCategory(err))
 		return nil, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return items, nil
@@ -85,16 +86,16 @@ func (m *Manager) ApproveFAQSuggestion(id int, question, answer string, reviewer
 	// creates one, so a concurrent or retried approval can't produce duplicate snippets.
 	res, err := m.q.ApproveFAQSuggestionIfPending.Exec(id, reviewerID)
 	if err != nil {
-		m.lo.Error("error approving faq suggestion", "id", id, "error", err)
+		m.lo.Error("error approving faq suggestion", "id", id, "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return envelope.NewError(envelope.ConflictError, m.i18n.T("ai.faqAlreadyReviewed"), nil)
 	}
 	if _, err := m.ai.CreateKnowledgeBaseItem(question, answer, aimodels.KnowledgeSourceConversation, "", true); err != nil {
-		m.lo.Error("faq suggestion approved but snippet creation failed", "id", id, "error", err)
+		m.lo.Error("faq suggestion approved but snippet creation failed", "id", id, "category", dbutil.ErrorCategory(err))
 		if _, rerr := m.q.RevertFAQSuggestionToPending.Exec(id); rerr != nil {
-			m.lo.Error("error reverting faq suggestion to pending", "id", id, "error", rerr)
+			m.lo.Error("error reverting faq suggestion to pending", "id", id, "category", dbutil.ErrorCategory(rerr))
 		}
 		return err
 	}
@@ -105,7 +106,7 @@ func (m *Manager) ApproveFAQSuggestion(id int, question, answer string, reviewer
 func (m *Manager) RejectFAQSuggestion(id, reviewerID int) error {
 	res, err := m.q.RejectFAQSuggestionIfPending.Exec(id, reviewerID)
 	if err != nil {
-		m.lo.Error("error rejecting faq suggestion", "id", id, "error", err)
+		m.lo.Error("error rejecting faq suggestion", "id", id, "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
@@ -144,7 +145,7 @@ func (m *Manager) miningWorker(ctx context.Context) {
 func (m *Manager) mineWithRecover(ctx context.Context, convID int) {
 	defer func() {
 		if r := recover(); r != nil {
-			m.lo.Error("recovered from panic in ai agent mining worker", "conversation_id", convID, "panic", r)
+			m.lo.Error("recovered from panic in ai agent mining worker", "conversation_id", convID, "category", "panic_recovered")
 		}
 	}()
 	m.mine(ctx, convID)
@@ -184,7 +185,7 @@ func (m *Manager) markMiningDone(convID int) {
 func (m *Manager) mine(ctx context.Context, convID int) {
 	var existing int
 	if err := m.q.CountFAQByConversation.Get(&existing, convID); err != nil {
-		m.lo.Error("error checking existing faq suggestions", "conversation_id", convID, "error", err)
+		m.lo.Error("error checking existing faq suggestions", "conversation_id", convID, "category", dbutil.ErrorCategory(err))
 		return
 	}
 	if existing > 0 {
@@ -193,14 +194,14 @@ func (m *Manager) mine(ctx context.Context, convID int) {
 
 	conv, err := m.convo.GetConversation(convID, "", "")
 	if err != nil {
-		m.lo.Error("error fetching conversation for faq mining", "conversation_id", convID, "error", err)
+		m.lo.Error("error fetching conversation for faq mining", "conversation_id", convID, "category", dbutil.ErrorCategory(err))
 		return
 	}
 
 	private := false
 	msgs, _, err := m.convo.GetConversationMessages(conv.UUID, 1, maxMiningMessages, &private, []string{cmodels.MessageIncoming, cmodels.MessageOutgoing})
 	if err != nil {
-		m.lo.Error("error fetching messages for faq mining", "conversation_uuid", conv.UUID, "error", err)
+		m.lo.Error("error fetching messages for faq mining", "conversation_uuid", conv.UUID, "category", dbutil.ErrorCategory(err))
 		return
 	}
 	slices.Reverse(msgs)
@@ -212,7 +213,7 @@ func (m *Manager) mine(ctx context.Context, convID int) {
 
 	faqs, err := m.extractFAQs(ctx, transcript)
 	if err != nil {
-		m.lo.Error("error extracting faqs", "conversation_uuid", conv.UUID, "error", err)
+		m.lo.Error("error extracting faqs", "conversation_uuid", conv.UUID, "category", dbutil.ErrorCategory(err))
 		return
 	}
 	m.lo.Debug("faq mining extracted candidates", "conversation_uuid", conv.UUID, "count", len(faqs))
@@ -223,20 +224,20 @@ func (m *Manager) mine(ctx context.Context, convID int) {
 			continue
 		}
 		if dup, err := m.isDuplicateFAQ(ctx, q, a); err != nil {
-			m.lo.Warn("faq dedup check failed, keeping candidate", "error", err)
+			m.lo.Warn("faq dedup check failed, keeping candidate", "category", dbutil.ErrorCategory(err))
 		} else if dup {
-			m.lo.Debug("faq candidate near-duplicate of existing snippet, skipping", "question", q)
+			m.lo.Debug("faq candidate near-duplicate of existing snippet, skipping")
 			continue
 		}
 		var pendingDup bool
 		if err := m.q.PendingFAQQuestionExists.Get(&pendingDup, q); err != nil {
-			m.lo.Warn("pending faq dedup check failed, keeping candidate", "error", err)
+			m.lo.Warn("pending faq dedup check failed, keeping candidate", "category", dbutil.ErrorCategory(err))
 		} else if pendingDup {
-			m.lo.Debug("faq candidate already pending review, skipping", "question", q)
+			m.lo.Debug("faq candidate already pending review, skipping")
 			continue
 		}
 		if _, err := m.q.InsertFAQSuggestion.Exec(convID, q, a); err != nil {
-			m.lo.Error("error inserting faq suggestion", "conversation_id", convID, "error", err)
+			m.lo.Error("error inserting faq suggestion", "conversation_id", convID, "category", dbutil.ErrorCategory(err))
 		}
 	}
 }
@@ -302,7 +303,7 @@ func (m *Manager) getFAQSuggestion(id int) (models.FAQSuggestion, error) {
 		if err == sql.ErrNoRows {
 			return s, envelope.NewError(envelope.NotFoundError, m.i18n.T("globals.messages.notFound"), nil)
 		}
-		m.lo.Error("error fetching faq suggestion", "id", id, "error", err)
+		m.lo.Error("error fetching faq suggestion", "id", id, "category", dbutil.ErrorCategory(err))
 		return s, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return s, nil

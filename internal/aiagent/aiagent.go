@@ -145,7 +145,7 @@ func New(opts Opts, aiManager *ai.Manager, convo *conversation.Manager, mediaMan
 func (m *Manager) GetAssistants() ([]models.Assistant, error) {
 	assistants := []models.Assistant{}
 	if err := m.q.GetAssistants.Select(&assistants); err != nil {
-		m.lo.Error("error fetching assistants", "error", err)
+		m.lo.Error("error fetching assistants", "category", dbutil.ErrorCategory(err))
 		return nil, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	toolsByAssistant, err := m.allAssistantTools()
@@ -169,7 +169,7 @@ func (m *Manager) allAssistantTools() (map[int][]int, error) {
 		ToolID      int `db:"tool_id"`
 	}
 	if err := m.q.GetAllAssistantTools.Select(&rows); err != nil {
-		m.lo.Error("error fetching assistant tools", "error", err)
+		m.lo.Error("error fetching assistant tools", "category", dbutil.ErrorCategory(err))
 		return nil, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	out := make(map[int][]int)
@@ -221,7 +221,7 @@ func (m *Manager) GetAssistantStats(id, rangeDays int) (models.AssistantStats, e
 func (m *Manager) statWindow(a models.Assistant, start, end time.Time) (models.StatWindow, error) {
 	var w models.StatWindow
 	if err := m.q.GetAssistantWindowStats.Get(&w, a.UserID, a.ID, start, end); err != nil {
-		m.lo.Error("error fetching assistant stats", "error", err)
+		m.lo.Error("error fetching assistant stats", "category", dbutil.ErrorCategory(err))
 		return w, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return w, nil
@@ -230,7 +230,7 @@ func (m *Manager) statWindow(a models.Assistant, start, end time.Time) (models.S
 // recordEvent logs a handoff/resolve marker so rate and reopen metrics are queryable.
 func (m *Manager) recordEvent(assistantID, conversationID int, eventType string) {
 	if _, err := m.q.InsertAIAgentEvent.Exec(assistantID, conversationID, eventType); err != nil {
-		m.lo.Error("error recording ai agent event", "type", eventType, "error", err)
+		m.lo.Error("error recording ai agent event", "type", eventType, "category", dbutil.ErrorCategory(err))
 	}
 }
 
@@ -265,34 +265,34 @@ func (m *Manager) CreateAssistant(a models.Assistant) (models.Assistant, error) 
 
 	tx, err := m.db.Beginx()
 	if err != nil {
-		m.lo.Error("error starting transaction", "error", err)
+		m.lo.Error("error starting transaction", "category", dbutil.ErrorCategory(err))
 		return models.Assistant{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	defer tx.Rollback()
 
 	var userID int
 	if err := tx.Stmtx(m.q.InsertAssistantUser).QueryRow(a.Name).Scan(&userID); err != nil {
-		m.lo.Error("error creating assistant user", "error", err)
+		m.lo.Error("error creating assistant user", "category", dbutil.ErrorCategory(err))
 		return models.Assistant{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
 	var id int
 	if err := tx.Stmtx(m.q.InsertAssistant).QueryRow(userID, a.Description, a.Instructions, a.Guardrails, a.Tone, a.ResponseLength, a.MaxTurns, a.FallbackTeamID, a.Enabled, a.Expectation, a.HandoffEnabled, a.Languages).Scan(&id); err != nil {
-		m.lo.Error("error creating assistant", "error", err)
+		m.lo.Error("error creating assistant", "category", dbutil.ErrorCategory(err))
 		return models.Assistant{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
 	if err := insertTools(tx, m.q.InsertAssistantTool, id, a.ToolIDs); err != nil {
-		m.lo.Error("error linking assistant tools", "error", err)
+		m.lo.Error("error linking assistant tools", "category", dbutil.ErrorCategory(err))
 		return models.Assistant{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
 	if err := tx.Commit(); err != nil {
-		m.lo.Error("error committing assistant", "error", err)
+		m.lo.Error("error committing assistant", "category", dbutil.ErrorCategory(err))
 		return models.Assistant{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	if err := m.refreshAssistantUserIDs(); err != nil {
-		m.lo.Error("error refreshing assistant user ids cache", "error", err)
+		m.lo.Error("error refreshing assistant user ids cache", "category", dbutil.ErrorCategory(err))
 	}
 	return m.GetAssistant(id)
 }
@@ -309,34 +309,34 @@ func (m *Manager) UpdateAssistant(id int, a models.Assistant) (models.Assistant,
 
 	tx, err := m.db.Beginx()
 	if err != nil {
-		m.lo.Error("error starting transaction", "error", err)
+		m.lo.Error("error starting transaction", "category", dbutil.ErrorCategory(err))
 		return models.Assistant{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	defer tx.Rollback()
 
 	if _, err := tx.Stmtx(m.q.UpdateAssistant).Exec(id, a.Description, a.Instructions, a.Guardrails, a.Tone, a.ResponseLength, a.MaxTurns, a.FallbackTeamID, a.Enabled, a.Expectation, a.HandoffEnabled, a.Languages); err != nil {
-		m.lo.Error("error updating assistant", "error", err)
+		m.lo.Error("error updating assistant", "category", dbutil.ErrorCategory(err))
 		return models.Assistant{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	if _, err := tx.Stmtx(m.q.UpdateAssistantUser).Exec(existing.UserID, a.Name); err != nil {
-		m.lo.Error("error updating assistant user", "error", err)
+		m.lo.Error("error updating assistant user", "category", dbutil.ErrorCategory(err))
 		return models.Assistant{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	if _, err := tx.Stmtx(m.q.DeleteAssistantTools).Exec(id); err != nil {
-		m.lo.Error("error clearing assistant tools", "error", err)
+		m.lo.Error("error clearing assistant tools", "category", dbutil.ErrorCategory(err))
 		return models.Assistant{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	if err := insertTools(tx, m.q.InsertAssistantTool, id, a.ToolIDs); err != nil {
-		m.lo.Error("error linking assistant tools", "error", err)
+		m.lo.Error("error linking assistant tools", "category", dbutil.ErrorCategory(err))
 		return models.Assistant{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
 	if err := tx.Commit(); err != nil {
-		m.lo.Error("error committing assistant update", "error", err)
+		m.lo.Error("error committing assistant update", "category", dbutil.ErrorCategory(err))
 		return models.Assistant{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	if err := m.refreshAssistantUserIDs(); err != nil {
-		m.lo.Error("error refreshing assistant user ids cache", "error", err)
+		m.lo.Error("error refreshing assistant user ids cache", "category", dbutil.ErrorCategory(err))
 	}
 	return m.GetAssistant(id)
 }
@@ -350,32 +350,32 @@ func (m *Manager) DeleteAssistant(id int) (int, error) {
 
 	tx, err := m.db.Beginx()
 	if err != nil {
-		m.lo.Error("error starting transaction", "error", err)
+		m.lo.Error("error starting transaction", "category", dbutil.ErrorCategory(err))
 		return 0, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	defer tx.Rollback()
 
 	if _, err := tx.Stmtx(m.q.DeleteAssistant).Exec(id); err != nil {
-		m.lo.Error("error deleting assistant", "error", err)
+		m.lo.Error("error deleting assistant", "category", dbutil.ErrorCategory(err))
 		return 0, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	if _, err := tx.Stmtx(m.q.SoftDeleteAssistantUser).Exec(a.UserID); err != nil {
-		m.lo.Error("error soft-deleting assistant user", "error", err)
+		m.lo.Error("error soft-deleting assistant user", "category", dbutil.ErrorCategory(err))
 		return 0, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	// Conversations left assigned to the deleted assistant would never get a reply from anyone;
 	// move them to the fallback team, or the unassigned queue when none is set.
 	if _, err := tx.Stmtx(m.q.UnassignAssistantConvos).Exec(a.UserID, a.FallbackTeamID); err != nil {
-		m.lo.Error("error unassigning deleted assistant conversations", "error", err)
+		m.lo.Error("error unassigning deleted assistant conversations", "category", dbutil.ErrorCategory(err))
 		return 0, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
 	if err := tx.Commit(); err != nil {
-		m.lo.Error("error committing assistant delete", "error", err)
+		m.lo.Error("error committing assistant delete", "category", dbutil.ErrorCategory(err))
 		return 0, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	if err := m.refreshAssistantUserIDs(); err != nil {
-		m.lo.Error("error refreshing assistant user ids cache", "error", err)
+		m.lo.Error("error refreshing assistant user ids cache", "category", dbutil.ErrorCategory(err))
 	}
 	return a.UserID, nil
 }
@@ -386,7 +386,7 @@ func (m *Manager) getAssistantRow(id int) (models.Assistant, error) {
 		if err == sql.ErrNoRows {
 			return a, envelope.NewError(envelope.NotFoundError, m.i18n.T("globals.messages.notFound"), nil)
 		}
-		m.lo.Error("error fetching assistant", "error", err)
+		m.lo.Error("error fetching assistant", "category", dbutil.ErrorCategory(err))
 		return a, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return a, nil
@@ -395,7 +395,7 @@ func (m *Manager) getAssistantRow(id int) (models.Assistant, error) {
 func (m *Manager) getTools(assistantID int) ([]int, error) {
 	ids := []int{}
 	if err := m.q.GetAssistantTools.Select(&ids, assistantID); err != nil {
-		m.lo.Error("error fetching assistant tools", "error", err)
+		m.lo.Error("error fetching assistant tools", "category", dbutil.ErrorCategory(err))
 		return nil, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return ids, nil
@@ -441,7 +441,7 @@ func normalizeLanguages(langs []string) []string {
 func (m *Manager) refreshAssistantUserIDs() error {
 	var ids []int
 	if err := m.q.GetAssistantUserIDs.Select(&ids); err != nil {
-		m.lo.Error("error loading assistant user ids", "error", err)
+		m.lo.Error("error loading assistant user ids", "category", dbutil.ErrorCategory(err))
 		return err
 	}
 	set := make(map[int]bool, len(ids))

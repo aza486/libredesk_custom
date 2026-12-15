@@ -63,7 +63,7 @@ func New(opts Opts) (*Manager, error) {
 func (m *Manager) GetAll() ([]models.Status, error) {
 	var statuses = make([]models.Status, 0)
 	if err := m.q.GetAllStatuses.Select(&statuses); err != nil {
-		m.lo.Error("error fetching statuses", "error", err)
+		m.lo.Error("error fetching statuses", "category", dbutil.ErrorCategory(err))
 		return nil, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return statuses, nil
@@ -79,8 +79,8 @@ func (m *Manager) Create(name, category string) (models.Status, error) {
 		return status, err
 	}
 	if err := m.q.InsertStatus.Get(&status, name, category); err != nil {
-		m.lo.Error("error inserting status", "error", err)
-		return status, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
+		m.lo.Error("error inserting status", "category", dbutil.ErrorCategory(err))
+		return status, dbutil.WriteError(err)
 	}
 	return status, nil
 }
@@ -90,7 +90,7 @@ func (m *Manager) Delete(id int) error {
 	// Disallow deletion of default statuses.
 	status, err := m.Get(id)
 	if err != nil {
-		return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
+		return err
 	}
 
 	if slices.Contains(models.DefaultStatuses, status.Name) {
@@ -101,7 +101,7 @@ func (m *Manager) Delete(id int) error {
 		if dbutil.IsForeignKeyError(err) {
 			return envelope.NewError(envelope.InputError, m.i18n.T("conversationStatus.alreadyInUse"), nil)
 		}
-		m.lo.Error("error deleting status", "error", err)
+		m.lo.Error("error deleting status", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return nil
@@ -118,7 +118,7 @@ func (m *Manager) Update(id int, name, category string) (models.Status, error) {
 	}
 	status, err := m.Get(id)
 	if err != nil {
-		return updatedStatus, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
+		return updatedStatus, err
 	}
 
 	if slices.Contains(models.DefaultStatuses, status.Name) {
@@ -126,8 +126,8 @@ func (m *Manager) Update(id int, name, category string) (models.Status, error) {
 	}
 
 	if err := m.q.UpdateStatus.Get(&updatedStatus, id, name, category); err != nil {
-		m.lo.Error("error updating status", "error", err)
-		return updatedStatus, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
+		m.lo.Error("error updating status", "category", dbutil.ErrorCategory(err))
+		return updatedStatus, dbutil.WriteError(err)
 	}
 	return updatedStatus, nil
 }
@@ -136,8 +136,8 @@ func (m *Manager) Update(id int, name, category string) (models.Status, error) {
 func (m *Manager) Get(id int) (models.Status, error) {
 	var status models.Status
 	if err := m.q.GetStatus.Get(&status, id); err != nil {
-		m.lo.Error("error fetching status", "error", err)
-		return status, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
+		m.lo.Error("error fetching status", "category", dbutil.ErrorCategory(err))
+		return status, dbutil.WriteError(err)
 	}
 	return status, nil
 }

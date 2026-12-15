@@ -444,14 +444,14 @@ func TestValidateMacro(t *testing.T) {
 		macro   macromodels.Macro
 		wantErr bool
 	}{
-		{"valid", macromodels.Macro{Name: "Close", VisibleWhen: []string{"replying"}, Actions: actions(autoModels.RuleAction{Type: autoModels.ActionSetStatus, Value: []string{"Closed"}})}, false},
-		{"valid no actions", macromodels.Macro{Name: "Close", VisibleWhen: []string{"replying"}, Actions: json.RawMessage(`[]`)}, false},
+		{"valid", macromodels.Macro{Name: "Close", Visibility: "all", VisibleWhen: []string{"replying"}, Actions: actions(autoModels.RuleAction{Type: autoModels.ActionSetStatus, Value: []string{"Closed"}})}, false},
+		{"valid no actions", macromodels.Macro{Name: "Close", Visibility: "all", VisibleWhen: []string{"replying"}, Actions: json.RawMessage(`[]`)}, false},
 		{"empty name", macromodels.Macro{VisibleWhen: []string{"replying"}, Actions: json.RawMessage(`[]`)}, true},
 		{"nil visible when", macromodels.Macro{Name: "Close", Actions: json.RawMessage(`[]`)}, true},
-		{"empty visible when", macromodels.Macro{Name: "Close", VisibleWhen: []string{}, Actions: json.RawMessage(`[]`)}, true},
-		{"malformed actions json", macromodels.Macro{Name: "Close", VisibleWhen: []string{"replying"}, Actions: json.RawMessage(`{`)}, true},
-		{"action with no value", macromodels.Macro{Name: "Close", VisibleWhen: []string{"replying"}, Actions: actions(autoModels.RuleAction{Type: autoModels.ActionSetStatus})}, true},
-		{"second action with no value", macromodels.Macro{Name: "Close", VisibleWhen: []string{"replying"}, Actions: actions(
+		{"empty visible when", macromodels.Macro{Name: "Close", Visibility: "all", VisibleWhen: []string{}, Actions: json.RawMessage(`[]`)}, true},
+		{"malformed actions json", macromodels.Macro{Name: "Close", Visibility: "all", VisibleWhen: []string{"replying"}, Actions: json.RawMessage(`{`)}, true},
+		{"action with no value", macromodels.Macro{Name: "Close", Visibility: "all", VisibleWhen: []string{"replying"}, Actions: actions(autoModels.RuleAction{Type: autoModels.ActionSetStatus})}, true},
+		{"second action with no value", macromodels.Macro{Name: "Close", Visibility: "all", VisibleWhen: []string{"replying"}, Actions: actions(
 			autoModels.RuleAction{Type: autoModels.ActionSetStatus, Value: []string{"Closed"}},
 			autoModels.RuleAction{Type: autoModels.ActionAddTags, Value: []string{}},
 		)}, true},

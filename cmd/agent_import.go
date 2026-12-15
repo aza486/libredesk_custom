@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/abhinavxd/libredesk/internal/dbutil"
 	"github.com/abhinavxd/libredesk/internal/envelope"
 	"github.com/abhinavxd/libredesk/internal/stringutil"
 	"github.com/valyala/fasthttp"
@@ -22,7 +23,7 @@ func handleImportAgents(r *fastglue.Request) error {
 
 	fileContent, err := file.Open()
 	if err != nil {
-		app.lo.Error("error opening uploaded file", "error", err)
+		app.lo.Error("error opening uploaded file", "category", dbutil.ErrorCategory(err))
 		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, app.i18n.T("globals.messages.somethingWentWrong"), nil, envelope.GeneralError)
 	}
 	defer fileContent.Close()
@@ -31,7 +32,7 @@ func handleImportAgents(r *fastglue.Request) error {
 	reader.TrimLeadingSpace = true
 	records, err := reader.ReadAll()
 	if err != nil {
-		app.lo.Error("error parsing CSV", "error", err)
+		app.lo.Error("error parsing CSV", "category", dbutil.ErrorCategory(err))
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("validation.invalidCsvFile"), nil, envelope.InputError)
 	}
 
@@ -131,18 +132,14 @@ func processAgentImport(app *App, records [][]string) error {
 		}
 		if len(missing) > 0 {
 			app.importer.UpdateCounts("agents", 0, 0, 1)
-			app.importer.AddLog("agents", app.i18n.Ts("importer.missingFields",
-				"row", rowStr,
-				"fields", strings.Join(missing, ", ")))
+			app.importer.AddLog("agents", fmt.Sprintf("Row %s: category=missingFields", rowStr))
 			continue
 		}
 
 		// Validate email format
 		if !stringutil.ValidEmail(email) {
 			app.importer.UpdateCounts("agents", 0, 0, 1)
-			app.importer.AddLog("agents", app.i18n.Ts("importer.invalidEmail",
-				"row", rowStr,
-				"email", email))
+			app.importer.AddLog("agents", fmt.Sprintf("Row %s: category=invalidEmail", rowStr))
 			continue
 		}
 
@@ -150,19 +147,14 @@ func processAgentImport(app *App, records [][]string) error {
 		roles := parseList(rolesStr)
 		if len(roles) == 0 {
 			app.importer.UpdateCounts("agents", 0, 0, 1)
-			app.importer.AddLog("agents", app.i18n.Ts("importer.roleRequired",
-				"row", rowStr,
-				"email", email))
+			app.importer.AddLog("agents", fmt.Sprintf("Row %s: category=roleRequired", rowStr))
 			continue
 		}
 
 		invalidRoles := findInvalid(roles, validRoles)
 		if len(invalidRoles) > 0 {
 			app.importer.UpdateCounts("agents", 0, 0, 1)
-			app.importer.AddLog("agents", app.i18n.Ts("importer.invalidRoles",
-				"row", rowStr,
-				"email", email,
-				"roles", strings.Join(invalidRoles, ", ")))
+			app.importer.AddLog("agents", fmt.Sprintf("Row %s: category=invalidRoles", rowStr))
 			continue
 		}
 
@@ -172,10 +164,7 @@ func processAgentImport(app *App, records [][]string) error {
 			invalidTeams := findInvalid(teams, validTeams)
 			if len(invalidTeams) > 0 {
 				app.importer.UpdateCounts("agents", 0, 0, 1)
-				app.importer.AddLog("agents", app.i18n.Ts("importer.invalidTeams",
-					"row", rowStr,
-					"email", email,
-					"teams", strings.Join(invalidTeams, ", ")))
+				app.importer.AddLog("agents", fmt.Sprintf("Row %s: category=invalidTeams", rowStr))
 				continue
 			}
 		}
@@ -183,9 +172,7 @@ func processAgentImport(app *App, records [][]string) error {
 		// Check if agent already exists
 		if _, err := app.user.GetAgent(0, email); err == nil {
 			app.importer.UpdateCounts("agents", 0, 0, 1)
-			app.importer.AddLog("agents", app.i18n.Ts("importer.emailExists",
-				"row", rowStr,
-				"email", email))
+			app.importer.AddLog("agents", fmt.Sprintf("Row %s: category=emailExists", rowStr))
 			continue
 		}
 
@@ -193,10 +180,7 @@ func processAgentImport(app *App, records [][]string) error {
 		agent, err := app.user.CreateAgent(firstName, lastName, email, roles)
 		if err != nil {
 			app.importer.UpdateCounts("agents", 0, 0, 1)
-			app.importer.AddLog("agents", app.i18n.Ts("importer.errorCreating",
-				"row", rowStr,
-				"email", email,
-				"error", err.Error()))
+			app.importer.AddLog("agents", fmt.Sprintf("Row %s: category=errorCreating", rowStr))
 			continue
 		}
 
@@ -204,19 +188,13 @@ func processAgentImport(app *App, records [][]string) error {
 		if len(teams) > 0 {
 			if err := app.team.UpsertUserTeams(agent.ID, teams); err != nil {
 				app.importer.UpdateCounts("agents", 0, 0, 1)
-				app.importer.AddLog("agents", app.i18n.Ts("importer.errorAssigningTeams",
-					"row", rowStr,
-					"email", email,
-					"error", err.Error()))
+				app.importer.AddLog("agents", fmt.Sprintf("Row %s: category=errorAssigningTeams", rowStr))
 				continue
 			}
 		}
 
 		app.importer.UpdateCounts("agents", 0, 1, 0)
-		app.importer.AddLog("agents", app.i18n.Ts("importer.createdAgent",
-			"row", rowStr,
-			"name", agent.FullName(),
-			"email", agent.Email.String))
+		app.importer.AddLog("agents", fmt.Sprintf("Row %s: category=createdAgent", rowStr))
 	}
 
 	// Final summary

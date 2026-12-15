@@ -17,7 +17,7 @@ func handleGetSLAs(r *fastglue.Request) error {
 	)
 	slas, err := app.sla.GetAll()
 	if err != nil {
-		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, err.Error(), nil, "")
+		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, app.i18n.T("globals.messages.somethingWentWrong"), nil, "")
 	}
 	return r.SendEnvelope(slas)
 }
@@ -47,7 +47,7 @@ func handleCreateSLA(r *fastglue.Request) error {
 	)
 
 	if err := r.Decode(&sla, "json"); err != nil {
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), err.Error(), envelope.InputError)
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), nil, envelope.InputError)
 	}
 
 	if err := validateSLA(app, &sla); err != nil {
@@ -75,7 +75,7 @@ func handleUpdateSLA(r *fastglue.Request) error {
 	}
 
 	if err := r.Decode(&sla, "json"); err != nil {
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), err.Error(), envelope.InputError)
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), nil, envelope.InputError)
 	}
 
 	if err := validateSLA(app, &sla); err != nil {

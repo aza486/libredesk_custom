@@ -8,9 +8,16 @@ describe('API: webhooks', () => {
   beforeEach(() => cy.login())
 
   it('rejects a create with no name', () => {
-    cy.api('POST', '/api/v1/webhooks', {
-      name: '', url, events: ['conversation.created']
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/webhooks',
+      {
+        name: '',
+        url,
+        events: ['conversation.created']
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
       expect(body.message).to.match(/name/i)
@@ -18,9 +25,16 @@ describe('API: webhooks', () => {
   })
 
   it('rejects a create with no url', () => {
-    cy.api('POST', '/api/v1/webhooks', {
-      name, url: '', events: ['conversation.created']
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/webhooks',
+      {
+        name,
+        url: '',
+        events: ['conversation.created']
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
       expect(body.message).to.match(/url/i)
@@ -28,20 +42,32 @@ describe('API: webhooks', () => {
   })
 
   it('rejects a create with no events', () => {
-    cy.api('POST', '/api/v1/webhooks', { name, url, events: [] }, {
-      failOnStatusCode: false
-    }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/webhooks',
+      { name, url, events: [] },
+      {
+        failOnStatusCode: false
+      }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
       expect(body.message).to.match(/events/i)
     })
   })
 
-  // An event outside the webhook_event enum surfaces as a 500 GeneralException, not a 400.
-  it.skip('rejects a create with an unknown event', () => {
-    cy.api('POST', '/api/v1/webhooks', {
-      name: `${name}-badevent`, url, events: ['no.such.event']
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+  // Historical regression: An event outside the webhook_event enum surfaces as a 500 GeneralException, not a 400.
+  it('rejects a create with an unknown event', () => {
+    cy.api(
+      'POST',
+      '/api/v1/webhooks',
+      {
+        name: `${name}-badevent`,
+        url,
+        events: ['no.such.event']
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
@@ -79,7 +105,10 @@ describe('API: webhooks', () => {
     cy.api('GET', '/api/v1/webhooks').then(({ status, body }) => {
       expect(status).to.eq(200)
       const rows = body.data.results || body.data
-      expect(rows.some((w) => w.id === webhookId), 'created webhook in list').to.be.true
+      expect(
+        rows.some((w) => w.id === webhookId),
+        'created webhook in list'
+      ).to.be.true
     })
   })
 
@@ -96,7 +125,9 @@ describe('API: webhooks', () => {
 
   it('allows a second webhook with the same name', () => {
     cy.api('POST', '/api/v1/webhooks', {
-      name, url, events: ['conversation.created']
+      name,
+      url,
+      events: ['conversation.created']
     }).then(({ status, body }) => {
       expect(status).to.eq(200)
       cy.api('DELETE', `/api/v1/webhooks/${body.data.id}`).its('status').should('eq', 200)
@@ -110,7 +141,9 @@ describe('API: webhooks', () => {
       events: ['conversation.assigned'],
       secret: '',
       is_active: false
-    }).its('status').should('eq', 200)
+    })
+      .its('status')
+      .should('eq', 200)
 
     cy.api('GET', `/api/v1/webhooks/${webhookId}`).then(({ body }) => {
       expect(body.data.name).to.eq(`${name}-renamed`)
@@ -124,32 +157,39 @@ describe('API: webhooks', () => {
     cy.api('PUT', `/api/v1/webhooks/${webhookId}/toggle`)
       .its('body.data.is_active')
       .should('eq', true)
-    cy.api('GET', `/api/v1/webhooks/${webhookId}`)
-      .its('body.data.is_active')
-      .should('eq', true)
+    cy.api('GET', `/api/v1/webhooks/${webhookId}`).its('body.data.is_active').should('eq', true)
   })
 
   it('404s on a webhook that does not exist', () => {
-    cy.api('GET', '/api/v1/webhooks/99999999', null, { failOnStatusCode: false })
-      .then(({ status, body }) => {
+    cy.api('GET', '/api/v1/webhooks/99999999', null, { failOnStatusCode: false }).then(
+      ({ status, body }) => {
         expect(status).to.eq(404)
         expect(body.error_type).to.eq('NotFoundException')
-      })
+      }
+    )
   })
 
   it('rejects a non-numeric id', () => {
-    cy.api('GET', '/api/v1/webhooks/abc', null, { failOnStatusCode: false })
-      .then(({ status, body }) => {
+    cy.api('GET', '/api/v1/webhooks/abc', null, { failOnStatusCode: false }).then(
+      ({ status, body }) => {
         expect(status).to.eq(400)
         expect(body.error_type).to.eq('InputException')
-      })
+      }
+    )
   })
 
-  // Updating a missing row returns 500 GeneralException, not a 404.
-  it.skip('404s when updating a webhook that does not exist', () => {
-    cy.api('PUT', '/api/v1/webhooks/99999999', {
-      name: 'ghost', url: 'https://example.com', events: ['conversation.created']
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+  // Historical regression: Updating a missing row returns 500 GeneralException, not a 404.
+  it('404s when updating a webhook that does not exist', () => {
+    cy.api(
+      'PUT',
+      '/api/v1/webhooks/99999999',
+      {
+        name: 'ghost',
+        url: 'https://example.com',
+        events: ['conversation.created']
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(404)
       expect(body.error_type).to.eq('NotFoundException')
     })

@@ -7,6 +7,7 @@ import (
 
 	amodels "github.com/abhinavxd/libredesk/internal/auth/models"
 	autoModels "github.com/abhinavxd/libredesk/internal/automation/models"
+	"github.com/abhinavxd/libredesk/internal/dbutil"
 	"github.com/abhinavxd/libredesk/internal/envelope"
 	"github.com/abhinavxd/libredesk/internal/macro/models"
 	"github.com/valyala/fasthttp"
@@ -23,15 +24,15 @@ func handleGetMacros(r *fastglue.Request) error {
 	for i, m := range macros {
 		var actions []autoModels.RuleAction
 		if err := json.Unmarshal(m.Actions, &actions); err != nil {
-			app.lo.Error("error unmarshalling macro actions", "macro_id", m.ID, "error", err)
+			app.lo.Error("error unmarshalling macro actions", "macro_id", m.ID, "category", dbutil.ErrorCategory(err))
 			return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, app.i18n.T("globals.messages.somethingWentWrong"), nil, envelope.GeneralError)
 		}
 		// Set display values for actions as the value field can contain DB IDs
 		if err := setDisplayValues(app, actions); err != nil {
-			app.lo.Warn("error setting display values", "error", err)
+			app.lo.Warn("error setting display values", "category", dbutil.ErrorCategory(err))
 		}
 		if macros[i].Actions, err = json.Marshal(actions); err != nil {
-			app.lo.Error("error marshalling macro actions", "macro_id", m.ID, "error", err)
+			app.lo.Error("error marshalling macro actions", "macro_id", m.ID, "category", dbutil.ErrorCategory(err))
 			return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, app.i18n.T("globals.messages.somethingWentWrong"), nil, envelope.GeneralError)
 		}
 	}
@@ -55,15 +56,15 @@ func handleGetMacro(r *fastglue.Request) error {
 
 	var actions []autoModels.RuleAction
 	if err := json.Unmarshal(macro.Actions, &actions); err != nil {
-		app.lo.Error("error unmarshalling macro actions", "macro_id", id, "error", err)
+		app.lo.Error("error unmarshalling macro actions", "macro_id", id, "category", dbutil.ErrorCategory(err))
 		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, app.i18n.T("globals.messages.somethingWentWrong"), nil, envelope.GeneralError)
 	}
 	// Set display values for actions as the value field can contain DB IDs
 	if err := setDisplayValues(app, actions); err != nil {
-		app.lo.Warn("error setting display values", "error", err)
+		app.lo.Warn("error setting display values", "category", dbutil.ErrorCategory(err))
 	}
 	if macro.Actions, err = json.Marshal(actions); err != nil {
-		app.lo.Error("error marshalling macro actions", "macro_id", id, "error", err)
+		app.lo.Error("error marshalling macro actions", "macro_id", id, "category", dbutil.ErrorCategory(err))
 		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, app.i18n.T("globals.messages.somethingWentWrong"), nil, envelope.GeneralError)
 	}
 
@@ -78,7 +79,7 @@ func handleCreateMacro(r *fastglue.Request) error {
 	)
 
 	if err := r.Decode(&macro, "json"); err != nil {
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), err.Error(), envelope.InputError)
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), nil, envelope.InputError)
 	}
 
 	if err := validateMacro(app, macro); err != nil {
@@ -107,7 +108,7 @@ func handleUpdateMacro(r *fastglue.Request) error {
 	}
 
 	if err := r.Decode(&macro, "json"); err != nil {
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "decode failed", err.Error(), envelope.InputError)
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "decode failed", nil, envelope.InputError)
 	}
 
 	if err := validateMacro(app, macro); err != nil {
@@ -165,15 +166,15 @@ func handleApplyMacro(r *fastglue.Request) error {
 
 	// Decode incoming actions.
 	if err := r.Decode(&incomingActions, "json"); err != nil {
-		app.lo.Error("error unmashalling incoming actions", "error", err)
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("globals.messages.somethingWentWrong"), err.Error(), envelope.InputError)
+		app.lo.Error("error unmashalling incoming actions", "category", dbutil.ErrorCategory(err))
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("globals.messages.somethingWentWrong"), nil, envelope.InputError)
 	}
 
 	// Make sure no duplicate action types are present.
 	actionTypes := make(map[string]bool, len(incomingActions))
 	for _, act := range incomingActions {
 		if actionTypes[act.Type] {
-			app.lo.Warn("duplicate action types found in macro apply apply request", "action", act.Type, "user_id", user.ID)
+			app.lo.Warn("duplicate action types found in macro apply apply request", "category", "action_rejected", "user_id", user.ID)
 			return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("macro.duplicateActionsNotAllowed"), nil, envelope.InputError)
 		}
 		actionTypes[act.Type] = true
@@ -182,11 +183,11 @@ func handleApplyMacro(r *fastglue.Request) error {
 	// Validate action permissions.
 	for _, act := range incomingActions {
 		if !isMacroActionAllowed(act.Type) {
-			app.lo.Warn("action not allowed in macro", "action", act.Type, "user_id", user.ID)
+			app.lo.Warn("action not allowed in macro", "category", "action_rejected", "user_id", user.ID)
 			return r.SendErrorEnvelope(fasthttp.StatusForbidden, app.i18n.Ts("macro.actionNotAllowed", "name", act.Type), nil, envelope.PermissionError)
 		}
 		if !hasActionPermission(act.Type, user.Permissions) {
-			app.lo.Warn("no permission to execute macro action", "action", act.Type, "user_id", user.ID)
+			app.lo.Warn("no permission to execute macro action", "category", "action_rejected", "user_id", user.ID)
 			return r.SendErrorEnvelope(fasthttp.StatusForbidden, app.i18n.T("macro.permissionDenied"), nil, envelope.PermissionError)
 		}
 	}
@@ -276,6 +277,14 @@ func setDisplayValues(app *App, actions []autoModels.RuleAction) error {
 
 // validateMacro validates an incoming macro.
 func validateMacro(app *App, macro models.Macro) error {
+	if len([]rune(macro.Name)) > 140 || (macro.Visibility != "all" && macro.Visibility != "team" && macro.Visibility != "user") {
+		return envelope.NewError(envelope.InputError, "Invalid macro fields", nil)
+	}
+	for _, value := range macro.VisibleWhen {
+		if value != "replying" && value != "starting_conversation" && value != "adding_private_note" {
+			return envelope.NewError(envelope.InputError, "Invalid macro visibility", nil)
+		}
+	}
 	if macro.Name == "" {
 		return envelope.NewError(envelope.InputError, app.i18n.Ts("globals.messages.empty", "name", "`name`"), nil)
 	}
@@ -286,7 +295,7 @@ func validateMacro(app *App, macro models.Macro) error {
 
 	var act []autoModels.RuleAction
 	if err := json.Unmarshal(macro.Actions, &act); err != nil {
-		app.lo.Error("error unmarshalling macro actions", "error", err)
+		app.lo.Error("error unmarshalling macro actions", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.InputError, app.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	for _, a := range act {

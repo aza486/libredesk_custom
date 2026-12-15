@@ -352,8 +352,8 @@ describe('API: conversations', () => {
     })
   })
 
-  // Unknown status names hit the DB lookup and come back as a 500 GeneralException.
-  it.skip('rejects a status change to an unknown status', () => {
+  // Historical regression: Unknown status names hit the DB lookup and come back as a 500 GeneralException.
+  it('rejects a status change to an unknown status', () => {
     cy.api(
       'PUT',
       `/api/v1/conversations/${uuid}/status`,
@@ -393,8 +393,8 @@ describe('API: conversations', () => {
     })
   })
 
-  // An unknown priority name is accepted with a 200 and silently changes nothing.
-  it.skip('rejects a priority change to an unknown priority', () => {
+  // Historical regression: An unknown priority name is accepted with a 200 and silently changes nothing.
+  it('rejects a priority change to an unknown priority', () => {
     cy.api(
       'PUT',
       `/api/v1/conversations/${uuid}/priority`,
@@ -426,8 +426,8 @@ describe('API: conversations', () => {
       .should('eq', agentId)
   })
 
-  // Assigning an agent id that does not exist comes back as a 500 GeneralException.
-  it.skip('rejects an agent assignee that does not exist', () => {
+  // Historical regression: Assigning an agent id that does not exist comes back as a 500 GeneralException.
+  it('rejects an agent assignee that does not exist', () => {
     cy.api(
       'PUT',
       `/api/v1/conversations/${uuid}/assignee/user`,
@@ -595,8 +595,8 @@ describe('API: conversations', () => {
     })
   })
 
-  // A uuid that is not a uuid reaches the query and comes back as a 500 GeneralException.
-  it.skip('rejects a malformed conversation uuid', () => {
+  // Historical regression: A uuid that is not a uuid reaches the query and comes back as a 500 GeneralException.
+  it('rejects a malformed conversation uuid', () => {
     cy.api('GET', '/api/v1/conversations/not-a-uuid', null, { failOnStatusCode: false }).then(
       ({ status, body }) => {
         expect(status).to.eq(400)

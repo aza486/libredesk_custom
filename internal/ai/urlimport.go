@@ -11,6 +11,7 @@ import (
 	"time"
 
 	aimodels "github.com/abhinavxd/libredesk/internal/ai/models"
+	"github.com/abhinavxd/libredesk/internal/dbutil"
 	"github.com/abhinavxd/libredesk/internal/envelope"
 	"github.com/abhinavxd/libredesk/internal/stringutil"
 )
@@ -31,11 +32,11 @@ func (m *Manager) ImportKnowledgeBaseFromURL(ctx context.Context, rawURL string)
 
 	body, contentType, err := m.fetchURL(ctx, u.String())
 	if err != nil {
-		m.lo.Error("error fetching knowledge base import url", "host", u.Hostname(), "error", err)
+		m.lo.Error("error fetching knowledge base import url", "category", dbutil.ErrorCategory(err))
 		return item, envelope.NewError(envelope.InputError, m.i18n.T("ai.urlImport.fetchFailed"), nil)
 	}
 	if !isHTMLContentType(contentType) {
-		m.lo.Warn("unsupported content type", "contentType", contentType)
+		m.lo.Warn("unsupported content type", "category", "unsupported_content_type")
 		return item, envelope.NewError(envelope.InputError, m.i18n.T("ai.urlImport.unsupportedContentType"), nil)
 	}
 

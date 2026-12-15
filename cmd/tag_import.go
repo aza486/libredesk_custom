@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/abhinavxd/libredesk/internal/dbutil"
 	"github.com/abhinavxd/libredesk/internal/envelope"
 	"github.com/valyala/fasthttp"
 	"github.com/zerodha/fastglue"
@@ -23,7 +24,7 @@ func handleImportTags(r *fastglue.Request) error {
 
 	fileContent, err := file.Open()
 	if err != nil {
-		app.lo.Error("error opening uploaded file", "error", err)
+		app.lo.Error("error opening uploaded file", "category", dbutil.ErrorCategory(err))
 		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, app.i18n.T("globals.messages.somethingWentWrong"), nil, envelope.GeneralError)
 	}
 	defer fileContent.Close()
@@ -32,7 +33,7 @@ func handleImportTags(r *fastglue.Request) error {
 	reader.TrimLeadingSpace = true
 	records, err := reader.ReadAll()
 	if err != nil {
-		app.lo.Error("error parsing CSV", "error", err)
+		app.lo.Error("error parsing CSV", "category", dbutil.ErrorCategory(err))
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("validation.invalidCsvFile"), nil, envelope.InputError)
 	}
 
@@ -82,9 +83,7 @@ func processTagImport(app *App, records [][]string) error {
 		name := getField(record, headerMap, "name")
 		if name == "" {
 			app.importer.UpdateCounts(importNSTags, 0, 0, 1)
-			app.importer.AddLog(importNSTags, app.i18n.Ts("importer.missingFields",
-				"row", rowStr,
-				"fields", "name"))
+			app.importer.AddLog(importNSTags, fmt.Sprintf("Row %s: category=missingFields", rowStr))
 			continue
 		}
 
@@ -93,22 +92,15 @@ func processTagImport(app *App, records [][]string) error {
 			app.importer.UpdateCounts(importNSTags, 0, 0, 1)
 			e, ok := err.(envelope.Error)
 			if ok && e.ErrorType == envelope.ConflictError {
-				app.importer.AddLog(importNSTags, app.i18n.Ts("importer.tagExists",
-					"row", rowStr,
-					"name", name))
+				app.importer.AddLog(importNSTags, fmt.Sprintf("Row %s: category=tagExists", rowStr))
 			} else {
-				app.importer.AddLog(importNSTags, app.i18n.Ts("importer.errorCreatingTag",
-					"row", rowStr,
-					"name", name,
-					"error", err.Error()))
+				app.importer.AddLog(importNSTags, fmt.Sprintf("Row %s: category=errorCreatingTag", rowStr))
 			}
 			continue
 		}
 
 		app.importer.UpdateCounts(importNSTags, 0, 1, 0)
-		app.importer.AddLog(importNSTags, app.i18n.Ts("importer.createdTag",
-			"row", rowStr,
-			"name", name))
+		app.importer.AddLog(importNSTags, fmt.Sprintf("Row %s: category=createdTag", rowStr))
 	}
 
 	status, _ := app.importer.GetStatus(importNSTags)

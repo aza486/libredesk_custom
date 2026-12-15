@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/abhinavxd/libredesk/internal/attachment"
+	"github.com/abhinavxd/libredesk/internal/dbutil"
 	"github.com/zerodha/logf"
 )
 
@@ -112,7 +113,7 @@ func (s *Service) worker(ctx context.Context) {
 				return
 			}
 			if err := s.SendSync(message); err != nil {
-				s.lo.Error("error sending message", "error", err)
+				s.lo.Error("error sending message", "category", dbutil.ErrorCategory(err))
 			}
 		}
 	}

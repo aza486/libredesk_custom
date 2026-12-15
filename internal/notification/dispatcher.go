@@ -3,6 +3,7 @@ package notifier
 import (
 	"encoding/json"
 
+	"github.com/abhinavxd/libredesk/internal/dbutil"
 	"github.com/abhinavxd/libredesk/internal/notification/models"
 	wsmodels "github.com/abhinavxd/libredesk/internal/ws/models"
 	"github.com/volatiletech/null/v9"
@@ -135,7 +136,7 @@ func (d *Dispatcher) sendToRecipient(recipientID int, n Notification) *models.Us
 		d.lo.Error("error creating in-app notification",
 			"recipient_id", recipientID,
 			"type", n.Type,
-			"error", err)
+			"category", dbutil.ErrorCategory(err))
 		return nil
 	}
 	notification.ConversationUUID = null.StringFrom(n.ConversationUUID)
@@ -156,9 +157,8 @@ func (d *Dispatcher) sendEmail(recipientID int, email, subject, content string, 
 	}); err != nil {
 		d.lo.Error("error sending email notification",
 			"recipient_id", recipientID,
-			"email", email,
 			"type", nType,
-			"error", err)
+			"category", dbutil.ErrorCategory(err))
 	}
 }
 
@@ -173,7 +173,7 @@ func (d *Dispatcher) broadcastNotification(userIDs []int, notification any) {
 	}
 	msgB, err := json.Marshal(message)
 	if err != nil {
-		d.lo.Error("error marshalling notification for Websocket", "error", err)
+		d.lo.Error("error marshalling notification for Websocket", "category", dbutil.ErrorCategory(err))
 		return
 	}
 	d.wsHub.BroadcastMessage(wsmodels.BroadcastMessage{
@@ -191,7 +191,7 @@ func (d *Dispatcher) canReceive(userID int, n Notification) bool {
 	}
 	allowed, err := d.inApp.CanReceiveConversation(userID, n.ConversationID.Int)
 	if err != nil {
-		d.lo.Error("error checking notification visibility", "error", err)
+		d.lo.Error("error checking notification visibility", "category", dbutil.ErrorCategory(err))
 		return false
 	}
 	return allowed

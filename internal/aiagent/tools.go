@@ -11,6 +11,7 @@ import (
 	aimodels "github.com/abhinavxd/libredesk/internal/ai/models"
 	"github.com/abhinavxd/libredesk/internal/aiagent/models"
 	cmodels "github.com/abhinavxd/libredesk/internal/conversation/models"
+	"github.com/abhinavxd/libredesk/internal/dbutil"
 	notifier "github.com/abhinavxd/libredesk/internal/notification"
 	"github.com/jmoiron/sqlx/types"
 )
@@ -142,7 +143,7 @@ func (t *handoffTool) Execute(ctx context.Context, args string) (string, error) 
 		Reason string `json:"reason"`
 	}
 	_ = json.Unmarshal([]byte(args), &in)
-	t.m.lo.Debug("ai agent handoff tool called", "conversation_uuid", t.conv.UUID, "reason", in.Reason)
+	t.m.lo.Debug("ai agent handoff tool called", "conversation_uuid", t.conv.UUID)
 	t.m.handoff(t.conv, t.assistant, in.Reason)
 	t.outcome.handedOff = true
 	return "The conversation has been handed off to a human. Do not take further action.", nil
@@ -191,7 +192,7 @@ func (t *previousConversationsTool) Execute(ctx context.Context, args string) (s
 	for _, rc := range t.conversations {
 		msgs, _, err := t.m.convo.GetConversationMessages(rc.UUID, 1, maxPrevConversationMessages, &private, []string{cmodels.MessageIncoming, cmodels.MessageOutgoing})
 		if err != nil {
-			t.m.lo.Error("error fetching previous conversation for ai agent", "conversation_uuid", rc.UUID, "error", err)
+			t.m.lo.Error("error fetching previous conversation for ai agent", "conversation_uuid", rc.UUID, "category", dbutil.ErrorCategory(err))
 			continue
 		}
 		slices.Reverse(msgs)
@@ -281,13 +282,13 @@ func (t *sendEmailVerificationTool) Execute(ctx context.Context, args string) (s
 		sendErr = t.m.notifier.SendSync(msg)
 	}
 	if sendErr != nil {
-		t.m.lo.Error("error sending verification code email", "conversation_uuid", t.conv.UUID, "error", sendErr)
+		t.m.lo.Error("error sending verification code email", "conversation_uuid", t.conv.UUID, "category", dbutil.ErrorCategory(sendErr))
 		return "", sendErr
 	}
 	if err := t.m.incrOTPSends(t.conv.UUID, email); err != nil {
-		t.m.lo.Error("error recording verification send count", "conversation_uuid", t.conv.UUID, "error", err)
+		t.m.lo.Error("error recording verification send count", "conversation_uuid", t.conv.UUID, "category", dbutil.ErrorCategory(err))
 	}
-	t.m.lo.Debug("ai agent sent verification code", "conversation_uuid", t.conv.UUID, "email", email)
+	t.m.lo.Debug("ai agent sent verification code", "conversation_uuid", t.conv.UUID)
 	return fmt.Sprintf("A verification code has been emailed to %s. Tell them you have sent a code to that address, quoting it exactly, and ask them to reply with the code, checking their spam folder if it is not in the inbox.", email), nil
 }
 
@@ -361,16 +362,16 @@ func (t *setContactEmailTool) Execute(ctx context.Context, args string) (string,
 	// Clear verification before writing the new email so a failed clear can never leave the
 	// conversation verified against an address the customer has not proven they own.
 	if err := t.m.clearConversationVerified(t.conv.UUID); err != nil {
-		t.m.lo.Error("error clearing verification before email change", "conversation_uuid", t.conv.UUID, "error", err)
+		t.m.lo.Error("error clearing verification before email change", "conversation_uuid", t.conv.UUID, "category", dbutil.ErrorCategory(err))
 		return "", err
 	}
 	if err := t.m.user.UpdateContactBasicInfo(t.conv.ContactID, "", "", email, "", ""); err != nil {
-		t.m.lo.Error("error setting contact email for ai agent", "conversation_uuid", t.conv.UUID, "error", err)
+		t.m.lo.Error("error setting contact email for ai agent", "conversation_uuid", t.conv.UUID, "category", dbutil.ErrorCategory(err))
 		return "", err
 	}
 	t.conv.Contact.Email.String = email
 	t.conv.Contact.Email.Valid = true
-	t.m.lo.Debug("ai agent set contact email", "conversation_uuid", t.conv.UUID, "email", email)
+	t.m.lo.Debug("ai agent set contact email", "conversation_uuid", t.conv.UUID)
 	return "The customer's email has been saved. Now call send_email_verification to email them a code.", nil
 }
 

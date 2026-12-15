@@ -6,39 +6,57 @@ describe('API: statuses', () => {
   const renamed = `st-${stamp}-r`
   let statusId
 
-  const listStatuses = () => cy.api('GET', '/api/v1/statuses').then(({ body }) => body.data.results || body.data)
+  const listStatuses = () =>
+    cy.api('GET', '/api/v1/statuses').then(({ body }) => body.data.results || body.data)
 
   before(() => cy.login())
   beforeEach(() => cy.login())
 
   it('rejects a create with no name', () => {
-    cy.api('POST', '/api/v1/statuses', { category: 'open' }, { failOnStatusCode: false }).then(({ status, body }) => {
-      expect(status).to.eq(400)
-      expect(body.error_type).to.eq('InputException')
-      expect(body.message).to.match(/name/i)
-    })
+    cy.api('POST', '/api/v1/statuses', { category: 'open' }, { failOnStatusCode: false }).then(
+      ({ status, body }) => {
+        expect(status).to.eq(400)
+        expect(body.error_type).to.eq('InputException')
+        expect(body.message).to.match(/name/i)
+      }
+    )
   })
 
   it('rejects a create with no category', () => {
-    cy.api('POST', '/api/v1/statuses', { name: `nocat-${stamp}` }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/statuses',
+      { name: `nocat-${stamp}` },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('rejects a create with an unknown category', () => {
-    cy.api('POST', '/api/v1/statuses', { name: `badcat-${stamp}`, category: 'nonsense' }, {
-      failOnStatusCode: false
-    }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/statuses',
+      { name: `badcat-${stamp}`, category: 'nonsense' },
+      {
+        failOnStatusCode: false
+      }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('rejects a name longer than 25 characters', () => {
-    cy.api('POST', '/api/v1/statuses', { name: 'a'.repeat(26), category: 'open' }, {
-      failOnStatusCode: false
-    }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/statuses',
+      { name: 'a'.repeat(26), category: 'open' },
+      {
+        failOnStatusCode: false
+      }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
@@ -65,11 +83,13 @@ describe('API: statuses', () => {
   })
 
   it('updates the status and the change persists', () => {
-    cy.api('PUT', `/api/v1/statuses/${statusId}`, { name: renamed, category: 'resolved' }).then(({ status, body }) => {
-      expect(status).to.eq(200)
-      expect(body.data.name).to.eq(renamed)
-      expect(body.data.category).to.eq('resolved')
-    })
+    cy.api('PUT', `/api/v1/statuses/${statusId}`, { name: renamed, category: 'resolved' }).then(
+      ({ status, body }) => {
+        expect(status).to.eq(200)
+        expect(body.data.name).to.eq(renamed)
+        expect(body.data.category).to.eq('resolved')
+      }
+    )
 
     listStatuses().then((rows) => {
       const found = rows.find((s) => s.id === statusId)
@@ -79,71 +99,103 @@ describe('API: statuses', () => {
   })
 
   it('rejects an update with an empty name', () => {
-    cy.api('PUT', `/api/v1/statuses/${statusId}`, { name: '', category: 'open' }, {
-      failOnStatusCode: false
-    }).then(({ status, body }) => {
+    cy.api(
+      'PUT',
+      `/api/v1/statuses/${statusId}`,
+      { name: '', category: 'open' },
+      {
+        failOnStatusCode: false
+      }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('rejects an update with an unknown category', () => {
-    cy.api('PUT', `/api/v1/statuses/${statusId}`, { name: renamed, category: 'nonsense' }, {
-      failOnStatusCode: false
-    }).then(({ status, body }) => {
+    cy.api(
+      'PUT',
+      `/api/v1/statuses/${statusId}`,
+      { name: renamed, category: 'nonsense' },
+      {
+        failOnStatusCode: false
+      }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('refuses to update a default status', () => {
-    cy.api('PUT', '/api/v1/statuses/1', { name: `OpenRenamed-${stamp}`, category: 'open' }, {
-      failOnStatusCode: false
-    }).then(({ status, body }) => {
+    cy.api(
+      'PUT',
+      '/api/v1/statuses/1',
+      { name: `OpenRenamed-${stamp}`, category: 'open' },
+      {
+        failOnStatusCode: false
+      }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('refuses to delete a default status', () => {
-    cy.api('DELETE', '/api/v1/statuses/1', null, { failOnStatusCode: false }).then(({ status, body }) => {
-      expect(status).to.eq(400)
-      expect(body.error_type).to.eq('InputException')
-    })
+    cy.api('DELETE', '/api/v1/statuses/1', null, { failOnStatusCode: false }).then(
+      ({ status, body }) => {
+        expect(status).to.eq(400)
+        expect(body.error_type).to.eq('InputException')
+      }
+    )
   })
 
-  // A duplicate status name returns 500 GeneralException.
-  it.skip('rejects a duplicate name', () => {
-    cy.api('POST', '/api/v1/statuses', { name: renamed, category: 'open' }, {
-      failOnStatusCode: false
-    }).then(({ status, body }) => {
+  // Historical regression: A duplicate status name returns 500 GeneralException.
+  it('rejects a duplicate name', () => {
+    cy.api(
+      'POST',
+      '/api/v1/statuses',
+      { name: renamed, category: 'open' },
+      {
+        failOnStatusCode: false
+      }
+    ).then(({ status, body }) => {
       expect(status).to.eq(409)
       expect(body.error_type).to.eq('ConflictException')
     })
   })
 
-  // Updating a status that does not exist returns 500 GeneralException.
-  it.skip('404s on an update to a status that does not exist', () => {
-    cy.api('PUT', '/api/v1/statuses/99999999', { name: 'nope', category: 'open' }, {
-      failOnStatusCode: false
-    }).then(({ status, body }) => {
+  // Historical regression: Updating a status that does not exist returns 500 GeneralException.
+  it('404s on an update to a status that does not exist', () => {
+    cy.api(
+      'PUT',
+      '/api/v1/statuses/99999999',
+      { name: 'nope', category: 'open' },
+      {
+        failOnStatusCode: false
+      }
+    ).then(({ status, body }) => {
       expect(status).to.eq(404)
       expect(body.error_type).to.eq('NotFoundException')
     })
   })
 
-  // Deleting a status that does not exist returns 500 GeneralException.
-  it.skip('404s on a delete of a status that does not exist', () => {
-    cy.api('DELETE', '/api/v1/statuses/99999999', null, { failOnStatusCode: false }).then(({ status, body }) => {
-      expect(status).to.eq(404)
-      expect(body.error_type).to.eq('NotFoundException')
-    })
+  // Historical regression: Deleting a status that does not exist returns 500 GeneralException.
+  it('404s on a delete of a status that does not exist', () => {
+    cy.api('DELETE', '/api/v1/statuses/99999999', null, { failOnStatusCode: false }).then(
+      ({ status, body }) => {
+        expect(status).to.eq(404)
+        expect(body.error_type).to.eq('NotFoundException')
+      }
+    )
   })
 
   it('deletes the status', () => {
     cy.api('DELETE', `/api/v1/statuses/${statusId}`).its('status').should('eq', 200)
     listStatuses().then((rows) => {
-      expect(rows.some((s) => s.id === statusId), 'deleted status still listed').to.be.false
+      expect(
+        rows.some((s) => s.id === statusId),
+        'deleted status still listed'
+      ).to.be.false
     })
   })
 })

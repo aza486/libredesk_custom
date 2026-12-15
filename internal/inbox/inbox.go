@@ -256,7 +256,7 @@ func (m *Manager) GetDBRecord(identifier any) (imodels.Inbox, error) {
 			if err == sql.ErrNoRows {
 				return inbox, envelope.NewError(envelope.InputError, m.i18n.T("validation.notFoundInbox"), nil)
 			}
-			m.lo.Error("error fetching inbox", "error", err)
+			m.lo.Error("error fetching inbox", "category", dbutil.ErrorCategory(err))
 			return inbox, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 		}
 	} else {
@@ -268,14 +268,14 @@ func (m *Manager) GetDBRecord(identifier any) (imodels.Inbox, error) {
 			if err == sql.ErrNoRows {
 				return inbox, envelope.NewError(envelope.InputError, m.i18n.T("validation.notFoundInbox"), nil)
 			}
-			m.lo.Error("error fetching inbox", "error", err)
+			m.lo.Error("error fetching inbox", "category", dbutil.ErrorCategory(err))
 			return inbox, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 		}
 	}
 
 	decryptedConfig, err := m.decryptInboxConfig(inbox.Config)
 	if err != nil {
-		m.lo.Error("error decrypting inbox config", "identifier", identifier, "error", err)
+		m.lo.Error("error decrypting inbox config", "identifier", identifier, "category", dbutil.ErrorCategory(err))
 		return imodels.Inbox{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	inbox.Config = decryptedConfig
@@ -284,7 +284,9 @@ func (m *Manager) GetDBRecord(identifier any) (imodels.Inbox, error) {
 		return imodels.Inbox{}, err
 	}
 
-	m.decryptInboxSecret(&inbox)
+	if err := m.decryptInboxSecret(&inbox); err != nil {
+		return imodels.Inbox{}, err
+	}
 
 	return inbox, nil
 }
@@ -293,7 +295,7 @@ func (m *Manager) GetDBRecord(identifier any) (imodels.Inbox, error) {
 func (m *Manager) GetAll() ([]imodels.Inbox, error) {
 	var inboxes = make([]imodels.Inbox, 0)
 	if err := m.queries.GetAll.Select(&inboxes); err != nil {
-		m.lo.Error("error fetching inboxes", "error", err)
+		m.lo.Error("error fetching inboxes", "category", dbutil.ErrorCategory(err))
 		return nil, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
@@ -301,13 +303,15 @@ func (m *Manager) GetAll() ([]imodels.Inbox, error) {
 	for i := range inboxes {
 		decryptedConfig, err := m.decryptInboxConfig(inboxes[i].Config)
 		if err != nil {
-			m.lo.Error("error decrypting inbox config", "id", inboxes[i].ID, "error", err)
+			m.lo.Error("error decrypting inbox config", "id", inboxes[i].ID, "category", dbutil.ErrorCategory(err))
 			return nil, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 		}
 		inboxes[i].Config = decryptedConfig
 
 		// Decrypt secret field
-		m.decryptInboxSecret(&inboxes[i])
+		if err := m.decryptInboxSecret(&inboxes[i]); err != nil {
+			return nil, err
+		}
 	}
 
 	return inboxes, nil
@@ -350,10 +354,17 @@ func (m *Manager) Create(inbox imodels.Inbox) (imodels.Inbox, error) {
 	// Encrypt sensitive fields before saving
 	encryptedConfig, err := m.encryptInboxConfig(inbox.Config)
 	if err != nil {
-		m.lo.Error("error encrypting inbox config", "error", err)
+		m.lo.Error("error encrypting inbox config", "category", dbutil.ErrorCategory(err))
 		return imodels.Inbox{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
+	secretProbe := inbox
+	if err := m.decryptInboxSecret(&secretProbe); err != nil {
+		return imodels.Inbox{}, err
+	}
+	if _, err := m.decryptInboxConfig(encryptedConfig); err != nil {
+		return imodels.Inbox{}, err
+	}
 	var createdInbox imodels.Inbox
 	tx, err := m.db.Beginx()
 	if err != nil {
@@ -364,7 +375,7 @@ func (m *Manager) Create(inbox imodels.Inbox) (imodels.Inbox, error) {
 		return imodels.Inbox{}, err
 	}
 	if err := tx.Stmtx(m.queries.InsertInbox).Get(&createdInbox, inbox.Channel, encryptedConfig, inbox.Name, inbox.From, inbox.Enabled, inbox.CSATEnabled, inbox.PromptTagsOnReply, inbox.Secret, inbox.LinkedEmailInboxID, inbox.FromNameTemplate, inbox.AccessMode, inbox.OwnerUserID, inbox.DefaultSignatureID, inbox.AIProcessingEnabled); err != nil {
-		m.lo.Error("error creating inbox", "error", err)
+		m.lo.Error("error creating inbox", "category", dbutil.ErrorCategory(err))
 		return imodels.Inbox{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	if err := replacePersonalInboxOwners(tx, createdInbox.ID, inbox.OwnerUserIDs); err != nil {
@@ -378,13 +389,15 @@ func (m *Manager) Create(inbox imodels.Inbox) (imodels.Inbox, error) {
 	// Decrypt before returning
 	decryptedConfig, err := m.decryptInboxConfig(createdInbox.Config)
 	if err != nil {
-		m.lo.Error("error decrypting inbox config after creation", "error", err)
-	} else {
-		createdInbox.Config = decryptedConfig
+		m.lo.Error("error decrypting inbox config after creation", "category", dbutil.ErrorCategory(err))
+		return imodels.Inbox{}, err
 	}
+	createdInbox.Config = decryptedConfig
 
 	// Decrypt secret field
-	m.decryptInboxSecret(&createdInbox)
+	if err := m.decryptInboxSecret(&createdInbox); err != nil {
+		return imodels.Inbox{}, err
+	}
 
 	return createdInbox, nil
 }
@@ -396,7 +409,7 @@ func (m *Manager) InitInboxes(initFn initFn) error {
 
 	inboxRecords, err := m.getActive()
 	if err != nil {
-		m.lo.Error("error fetching active inboxes", "error", err)
+		m.lo.Error("error fetching active inboxes", "category", dbutil.ErrorCategory(err))
 		return fmt.Errorf("fetching active inboxes: %v", err)
 	}
 
@@ -406,7 +419,7 @@ func (m *Manager) InitInboxes(initFn initFn) error {
 			m.lo.Error("error initializing inbox",
 				"name", inboxRecord.Name,
 				"channel", inboxRecord.Channel,
-				"error", err)
+				"category", dbutil.ErrorCategory(err))
 			continue
 		}
 		m.inboxes[inbox.Identifier()] = inbox
@@ -488,14 +501,14 @@ func (m *Manager) Update(id int, inbox imodels.Inbox) (imodels.Inbox, error) {
 		}
 
 		if err := json.Unmarshal(current.Config, &currentCfg); err != nil {
-			m.lo.Error("error unmarshalling current config", "id", id, "error", err)
+			m.lo.Error("error unmarshalling current config", "id", id, "category", dbutil.ErrorCategory(err))
 			return imodels.Inbox{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 		}
 		if len(inbox.Config) == 0 {
 			return imodels.Inbox{}, envelope.NewError(envelope.InputError, m.i18n.Ts("globals.messages.empty", "name", "{globals.terms.config}"), nil)
 		}
 		if err := json.Unmarshal(inbox.Config, &updateCfg); err != nil {
-			m.lo.Error("error unmarshalling update config", "id", id, "error", err)
+			m.lo.Error("error unmarshalling update config", "id", id, "category", dbutil.ErrorCategory(err))
 			return imodels.Inbox{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 		}
 
@@ -535,7 +548,7 @@ func (m *Manager) Update(id int, inbox imodels.Inbox) (imodels.Inbox, error) {
 
 		updatedConfig, err := json.Marshal(updateCfg)
 		if err != nil {
-			m.lo.Error("error marshalling updated config", "id", id, "error", err)
+			m.lo.Error("error marshalling updated config", "id", id, "category", dbutil.ErrorCategory(err))
 			return imodels.Inbox{}, err
 		}
 		inbox.Config = updatedConfig
@@ -556,10 +569,17 @@ func (m *Manager) Update(id int, inbox imodels.Inbox) (imodels.Inbox, error) {
 	// Encrypt sensitive fields before updating
 	encryptedConfig, err := m.encryptInboxConfig(inbox.Config)
 	if err != nil {
-		m.lo.Error("error encrypting inbox config", "error", err)
+		m.lo.Error("error encrypting inbox config", "category", dbutil.ErrorCategory(err))
 		return imodels.Inbox{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
+	secretProbe := inbox
+	if err := m.decryptInboxSecret(&secretProbe); err != nil {
+		return imodels.Inbox{}, err
+	}
+	if _, err := m.decryptInboxConfig(encryptedConfig); err != nil {
+		return imodels.Inbox{}, err
+	}
 	// Update the inbox in the DB.
 	var updatedInbox imodels.Inbox
 	tx, err := m.db.Beginx()
@@ -574,7 +594,7 @@ func (m *Manager) Update(id int, inbox imodels.Inbox) (imodels.Inbox, error) {
 		if accessErr := accessConstraintError(err); accessErr != nil {
 			return imodels.Inbox{}, accessErr
 		}
-		m.lo.Error("error updating inbox", "error", err)
+		m.lo.Error("error updating inbox", "category", dbutil.ErrorCategory(err))
 		return imodels.Inbox{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	if err := replacePersonalInboxOwners(tx, id, inbox.OwnerUserIDs); err != nil {
@@ -588,13 +608,15 @@ func (m *Manager) Update(id int, inbox imodels.Inbox) (imodels.Inbox, error) {
 	// Decrypt before returning
 	decryptedConfig, err := m.decryptInboxConfig(updatedInbox.Config)
 	if err != nil {
-		m.lo.Error("error decrypting inbox config after update", "error", err)
-	} else {
-		updatedInbox.Config = decryptedConfig
+		m.lo.Error("error decrypting inbox config after update", "category", dbutil.ErrorCategory(err))
+		return imodels.Inbox{}, err
 	}
+	updatedInbox.Config = decryptedConfig
 
 	// Decrypt secret field
-	m.decryptInboxSecret(&updatedInbox)
+	if err := m.decryptInboxSecret(&updatedInbox); err != nil {
+		return imodels.Inbox{}, err
+	}
 
 	return updatedInbox, nil
 }
@@ -603,7 +625,7 @@ func (m *Manager) Update(id int, inbox imodels.Inbox) (imodels.Inbox, error) {
 func (m *Manager) Toggle(id int) (imodels.Inbox, error) {
 	var updatedInbox imodels.Inbox
 	if err := m.queries.Toggle.Get(&updatedInbox, id); err != nil {
-		m.lo.Error("error toggling inbox", "error", err)
+		m.lo.Error("error toggling inbox", "category", dbutil.ErrorCategory(err))
 		return imodels.Inbox{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return updatedInbox, nil
@@ -612,7 +634,7 @@ func (m *Manager) Toggle(id int) (imodels.Inbox, error) {
 // SoftDelete soft deletes an inbox in the DB.
 func (m *Manager) SoftDelete(id int) error {
 	if _, err := m.queries.SoftDelete.Exec(id); err != nil {
-		m.lo.Error("error deleting inbox", "error", err)
+		m.lo.Error("error deleting inbox", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return nil
@@ -623,12 +645,12 @@ func (m *Manager) UpdateConfig(id int, config json.RawMessage) error {
 	// Encrypt fields before updating
 	encryptedConfig, err := m.encryptInboxConfig(config)
 	if err != nil {
-		m.lo.Error("error encrypting inbox config", "id", id, "error", err)
+		m.lo.Error("error encrypting inbox config", "id", id, "category", dbutil.ErrorCategory(err))
 		return fmt.Errorf("encrypting inbox config: %w", err)
 	}
 
 	if _, err := m.queries.UpdateConfig.Exec(id, encryptedConfig); err != nil {
-		m.lo.Error("error updating inbox config", "id", id, "error", err)
+		m.lo.Error("error updating inbox config", "id", id, "category", dbutil.ErrorCategory(err))
 		return fmt.Errorf("updating inbox config: %w", err)
 	}
 	return nil
@@ -644,7 +666,7 @@ func (m *Manager) CloseLiveChatClients() int {
 			continue
 		}
 		if err := inb.Close(); err != nil {
-			m.lo.Error("error closing livechat inbox", "error", err)
+			m.lo.Error("error closing livechat inbox", "category", dbutil.ErrorCategory(err))
 			continue
 		}
 		n++
@@ -688,7 +710,7 @@ func (m *Manager) startReceiver(ctx context.Context, inb Inbox) {
 		defer m.wg.Done()
 		defer close(done)
 		if err := inb.Receive(receiverCtx); err != nil {
-			m.lo.Error("error starting inbox receiver", "error", err)
+			m.lo.Error("error starting inbox receiver", "category", dbutil.ErrorCategory(err))
 		}
 	}()
 }
@@ -726,7 +748,7 @@ func (m *Manager) Close() {
 func (m *Manager) getActive() ([]imodels.Inbox, error) {
 	var inboxes []imodels.Inbox
 	if err := m.queries.GetActive.Select(&inboxes); err != nil {
-		m.lo.Error("fetching active inboxes", "error", err)
+		m.lo.Error("fetching active inboxes", "category", dbutil.ErrorCategory(err))
 		return nil, err
 	}
 
@@ -734,13 +756,15 @@ func (m *Manager) getActive() ([]imodels.Inbox, error) {
 	for i := range inboxes {
 		decryptedConfig, err := m.decryptInboxConfig(inboxes[i].Config)
 		if err != nil {
-			m.lo.Error("error decrypting inbox config", "id", inboxes[i].ID, "error", err)
+			m.lo.Error("error decrypting inbox config", "id", inboxes[i].ID, "category", dbutil.ErrorCategory(err))
 			return nil, fmt.Errorf("decrypting inbox config for ID %d: %w", inboxes[i].ID, err)
 		}
 		inboxes[i].Config = decryptedConfig
 
 		// Decrypt secret field
-		m.decryptInboxSecret(&inboxes[i])
+		if err := m.decryptInboxSecret(&inboxes[i]); err != nil {
+			return nil, err
+		}
 	}
 
 	return inboxes, nil
@@ -809,7 +833,7 @@ func (m *Manager) encryptInboxConfig(config json.RawMessage) (json.RawMessage, e
 	return encrypted, nil
 }
 
-// Decrypt failures clear the field so the app stays usable across encryption_key rotation.
+// Decryption failure blocks use of the configuration; it must never become unauthenticated mail.
 func (m *Manager) decryptInboxConfig(config json.RawMessage) (json.RawMessage, error) {
 	if len(config) == 0 {
 		return config, nil
@@ -821,14 +845,12 @@ func (m *Manager) decryptInboxConfig(config json.RawMessage) (json.RawMessage, e
 	}
 
 	if smtpSlice, ok := cfg["smtp"].([]any); ok {
-		for i, smtpItem := range smtpSlice {
+		for _, smtpItem := range smtpSlice {
 			if smtpMap, ok := smtpItem.(map[string]any); ok {
 				if password, ok := smtpMap["password"].(string); ok && password != "" {
 					decrypted, err := crypto.Decrypt(password, m.encryptionKey)
 					if err != nil {
-						m.lo.Error("error decrypting SMTP password, clearing field", "index", i, "error", err)
-						smtpMap["password"] = ""
-						continue
+						return nil, envelope.NewError(envelope.GeneralError, "Inbox credential decryption failed", nil)
 					}
 					smtpMap["password"] = decrypted
 				}
@@ -837,14 +859,12 @@ func (m *Manager) decryptInboxConfig(config json.RawMessage) (json.RawMessage, e
 	}
 
 	if imapSlice, ok := cfg["imap"].([]any); ok {
-		for i, imapItem := range imapSlice {
+		for _, imapItem := range imapSlice {
 			if imapMap, ok := imapItem.(map[string]any); ok {
 				if password, ok := imapMap["password"].(string); ok && password != "" {
 					decrypted, err := crypto.Decrypt(password, m.encryptionKey)
 					if err != nil {
-						m.lo.Error("error decrypting IMAP password, clearing field", "index", i, "error", err)
-						imapMap["password"] = ""
-						continue
+						return nil, envelope.NewError(envelope.GeneralError, "Inbox credential decryption failed", nil)
 					}
 					imapMap["password"] = decrypted
 				}
@@ -858,9 +878,7 @@ func (m *Manager) decryptInboxConfig(config json.RawMessage) (json.RawMessage, e
 			if fieldValue, ok := oauthMap[fieldName].(string); ok && fieldValue != "" {
 				decrypted, err := crypto.Decrypt(fieldValue, m.encryptionKey)
 				if err != nil {
-					m.lo.Error("error decrypting OAuth field, clearing field", "field", fieldName, "error", err)
-					oauthMap[fieldName] = ""
-					continue
+					return nil, envelope.NewError(envelope.GeneralError, "Inbox credential decryption failed", nil)
 				}
 				oauthMap[fieldName] = decrypted
 			}
@@ -876,15 +894,16 @@ func (m *Manager) decryptInboxConfig(config json.RawMessage) (json.RawMessage, e
 }
 
 // decryptInboxSecret decrypts the inbox secret field if present.
-func (m *Manager) decryptInboxSecret(inbox *imodels.Inbox) {
+func (m *Manager) decryptInboxSecret(inbox *imodels.Inbox) error {
 	if inbox.Secret.Valid && inbox.Secret.String != "" {
 		decrypted, err := crypto.Decrypt(inbox.Secret.String, m.encryptionKey)
 		if err != nil {
-			m.lo.Error("error decrypting inbox secret", "inbox_id", inbox.ID, "error", err)
-			return
+			m.lo.Error("error decrypting inbox secret", "inbox_id", inbox.ID, "category", dbutil.ErrorCategory(err))
+			return envelope.NewError(envelope.GeneralError, "Inbox secret decryption failed", nil)
 		}
 		inbox.Secret = null.StringFrom(decrypted)
 	}
+	return nil
 }
 
 // GetRoutingRecords reads only mailbox identity and eligibility, never credentials.

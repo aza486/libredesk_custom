@@ -28,6 +28,7 @@ import (
 	"github.com/abhinavxd/libredesk/internal/conversation/status"
 	"github.com/abhinavxd/libredesk/internal/csat"
 	customAttribute "github.com/abhinavxd/libredesk/internal/custom_attribute"
+	"github.com/abhinavxd/libredesk/internal/dbutil"
 	"github.com/abhinavxd/libredesk/internal/helpcenter"
 	"github.com/abhinavxd/libredesk/internal/importer"
 	"github.com/abhinavxd/libredesk/internal/inbox"
@@ -94,7 +95,7 @@ func initConfig(ko *koanf.Koanf) {
 				log.Printf("WARNING: Config file not found. Continuing with defaults and environment variables.")
 				continue
 			}
-			log.Fatalf("error loading config from file: %v.", err)
+			log.Fatalf("error loading config from file: category=%s", dbutil.ErrorCategory(err))
 		}
 	}
 	// Load environment variables with `LIBREDESK_` prefix.
@@ -145,11 +146,11 @@ func initFlags() {
 	f.String("static-dir", "", "path to a directory with custom static files and templates to override the defaults")
 
 	if err := f.Parse(os.Args[1:]); err != nil {
-		log.Fatalf("loading flags: %v", err)
+		log.Fatalf("loading flags: category=%s", dbutil.ErrorCategory(err))
 	}
 
 	if err := ko.Load(posflag.Provider(f, ".", ko), nil); err != nil {
-		log.Fatalf("loading config: %v", err)
+		log.Fatalf("loading config: category=%s", dbutil.ErrorCategory(err))
 	}
 }
 
@@ -177,7 +178,7 @@ func initFS(staticDir string) stuffbin.FileSystem {
 	// Get self executable path.
 	path, err := os.Executable()
 	if err != nil {
-		log.Fatalf("error initializing FS: %v", err)
+		log.Fatalf("error initializing FS: category=%s", dbutil.ErrorCategory(err))
 	}
 
 	// Load embedded files in the executable.
@@ -196,10 +197,10 @@ func initFS(staticDir string) stuffbin.FileSystem {
 			}
 			fs, err = stuffbin.NewLocalFS("/", files...)
 			if err != nil {
-				log.Fatalf("error initializing local FS: %v", err)
+				log.Fatalf("error initializing local FS: category=%s", dbutil.ErrorCategory(err))
 			}
 		} else {
-			log.Fatalf("error initializing FS: %v", err)
+			log.Fatalf("error initializing FS: category=%s", dbutil.ErrorCategory(err))
 		}
 	}
 
@@ -243,7 +244,7 @@ func joinFSPaths(root string, paths []string) []string {
 func loadSettings(m *setting.Manager) {
 	j, err := m.GetAllJSON()
 	if err != nil {
-		log.Fatalf("error parsing settings from DB: %v", err)
+		log.Fatalf("error parsing settings from DB: category=%s", dbutil.ErrorCategory(err))
 	}
 
 	// Setting keys are dot separated, eg: app.favicon_url. Unflatten them into
@@ -251,10 +252,10 @@ func loadSettings(m *setting.Manager) {
 	var out map[string]any
 
 	if err := json.Unmarshal(j, &out); err != nil {
-		log.Fatalf("error unmarshalling settings from DB: %v", err)
+		log.Fatalf("error unmarshalling settings from DB: category=%s", dbutil.ErrorCategory(err))
 	}
 	if err := ko.Load(confmap.Provider(out, "."), nil); err != nil {
-		log.Fatalf("error parsing settings from DB: %v", err)
+		log.Fatalf("error parsing settings from DB: category=%s", dbutil.ErrorCategory(err))
 	}
 }
 
@@ -266,7 +267,7 @@ func initSettings(db *sqlx.DB) *setting.Manager {
 		EncryptionKey: ko.MustString("app.encryption_key"),
 	})
 	if err != nil {
-		log.Fatalf("error initializing setting manager: %v", err)
+		log.Fatalf("error initializing setting manager: category=%s", dbutil.ErrorCategory(err))
 	}
 	return s
 }
@@ -278,7 +279,7 @@ func initUser(i18n *i18n.I18n, DB *sqlx.DB) *user.Manager {
 		Lo: initLogger("user_manager"),
 	})
 	if err != nil {
-		log.Fatalf("error initializing user manager: %v", err)
+		log.Fatalf("error initializing user manager: category=%s", dbutil.ErrorCategory(err))
 	}
 	return mgr
 }
@@ -318,7 +319,7 @@ func initConversations(
 		SubjectRefFormat:         ko.String("conversation.subject_ref_format"),
 	})
 	if err != nil {
-		log.Fatalf("error initializing conversation manager: %v", err)
+		log.Fatalf("error initializing conversation manager: category=%s", dbutil.ErrorCategory(err))
 	}
 	return c
 }
@@ -332,7 +333,7 @@ func initTag(db *sqlx.DB, i18n *i18n.I18n) *tag.Manager {
 		I18n: i18n,
 	})
 	if err != nil {
-		log.Fatalf("error initializing tags: %v", err)
+		log.Fatalf("error initializing tags: category=%s", dbutil.ErrorCategory(err))
 	}
 	return mgr
 }
@@ -346,7 +347,7 @@ func initView(db *sqlx.DB, i18n *i18n.I18n) *view.Manager {
 		I18n: i18n,
 	})
 	if err != nil {
-		log.Fatalf("error initializing view manager: %v", err)
+		log.Fatalf("error initializing view manager: category=%s", dbutil.ErrorCategory(err))
 	}
 	return m
 }
@@ -360,7 +361,7 @@ func initMacro(db *sqlx.DB, i18n *i18n.I18n) *macro.Manager {
 		I18n: i18n,
 	})
 	if err != nil {
-		log.Fatalf("error initializing macro manager: %v", err)
+		log.Fatalf("error initializing macro manager: category=%s", dbutil.ErrorCategory(err))
 	}
 	return m
 }
@@ -374,7 +375,7 @@ func initBusinessHours(db *sqlx.DB, i18n *i18n.I18n) *businesshours.Manager {
 		I18n: i18n,
 	})
 	if err != nil {
-		log.Fatalf("error initializing business hours manager: %v", err)
+		log.Fatalf("error initializing business hours manager: category=%s", dbutil.ErrorCategory(err))
 	}
 	return m
 }
@@ -388,7 +389,7 @@ func initSLA(db *sqlx.DB, teamManager *team.Manager, settings *setting.Manager, 
 		I18n: i18n,
 	}, teamManager, settings, businessHours, template, userManager, dispatcher)
 	if err != nil {
-		log.Fatalf("error initializing SLA manager: %v", err)
+		log.Fatalf("error initializing SLA manager: category=%s", dbutil.ErrorCategory(err))
 	}
 	return m
 }
@@ -402,7 +403,7 @@ func initCSAT(db *sqlx.DB, i18n *i18n.I18n) *csat.Manager {
 		I18n: i18n,
 	})
 	if err != nil {
-		log.Fatalf("error initializing CSAT manager: %v", err)
+		log.Fatalf("error initializing CSAT manager: category=%s", dbutil.ErrorCategory(err))
 	}
 	return m
 }
@@ -436,16 +437,16 @@ func initTemplate(db *sqlx.DB, fs stuffbin.FileSystem, consts *constants, i18n *
 	)
 	tpls, err := stuffbin.ParseTemplatesGlob(funcMap, fs, "/static/email-templates/*.html")
 	if err != nil {
-		log.Fatalf("error parsing e-mail templates: %v", err)
+		log.Fatalf("error parsing e-mail templates: category=%s", dbutil.ErrorCategory(err))
 	}
 	webTpls, err := parseWebTemplates(funcMap, fs)
 	if err != nil {
-		log.Fatalf("error parsing web templates: %v", err)
+		log.Fatalf("error parsing web templates: category=%s", dbutil.ErrorCategory(err))
 	}
 
 	m, err := tmpl.New(lo, db, webTpls, tpls, funcMap, i18n)
 	if err != nil {
-		log.Fatalf("error initializing template manager: %v", err)
+		log.Fatalf("error initializing template manager: category=%s", dbutil.ErrorCategory(err))
 	}
 	return m
 }
@@ -503,19 +504,19 @@ func reloadSettings(app *App) error {
 	app.lo.Info("reloading settings")
 	j, err := app.setting.GetAllJSON()
 	if err != nil {
-		app.lo.Error("error parsing settings from DB", "error", err)
+		app.lo.Error("error parsing settings from DB", "category", dbutil.ErrorCategory(err))
 		return err
 	}
 	var out map[string]any
 	if err := json.Unmarshal(j, &out); err != nil {
-		app.lo.Error("error unmarshalling settings from DB", "error", err)
+		app.lo.Error("error unmarshalling settings from DB", "category", dbutil.ErrorCategory(err))
 		return err
 	}
 	app.Lock()
 	err = ko.Load(confmap.Provider(out, "."), nil)
 	app.Unlock()
 	if err != nil {
-		app.lo.Error("error loading settings into koanf", "error", err)
+		app.lo.Error("error loading settings into koanf", "category", dbutil.ErrorCategory(err))
 		return err
 	}
 	newConsts := initConstants()
@@ -529,12 +530,12 @@ func reloadTemplates(app *App) error {
 	funcMap := getTmplFuncs(app.consts.Load().(*constants), app.i18n, app.fs)
 	tpls, err := stuffbin.ParseTemplatesGlob(funcMap, app.fs, "/static/email-templates/*.html")
 	if err != nil {
-		app.lo.Error("error parsing email templates", "error", err)
+		app.lo.Error("error parsing email templates", "category", dbutil.ErrorCategory(err))
 		return err
 	}
 	webTpls, err := parseWebTemplates(funcMap, app.fs)
 	if err != nil {
-		app.lo.Error("error parsing web templates", "error", err)
+		app.lo.Error("error parsing web templates", "category", dbutil.ErrorCategory(err))
 		return err
 	}
 
@@ -566,7 +567,7 @@ func initTeam(db *sqlx.DB, i18n *i18n.I18n) *team.Manager {
 		I18n: i18n,
 	})
 	if err != nil {
-		log.Fatalf("error initializing team manager: %v", err)
+		log.Fatalf("error initializing team manager: category=%s", dbutil.ErrorCategory(err))
 	}
 	return mgr
 }
@@ -601,7 +602,7 @@ func initMedia(db *sqlx.DB, i18n *i18n.I18n, settings *setting.Manager) *media.M
 			Expiry:     ko.Duration("upload.s3.expiry"),
 		})
 		if err != nil {
-			log.Fatalf("error initializing s3 media store: %v", err)
+			log.Fatalf("error initializing s3 media store: category=%s", dbutil.ErrorCategory(err))
 		}
 	case "fs":
 		// Default expiry to 1h if not set.
@@ -617,7 +618,7 @@ func initMedia(db *sqlx.DB, i18n *i18n.I18n, settings *setting.Manager) *media.M
 			Expiry:     fsExpiry,
 		})
 		if err != nil {
-			log.Fatalf("error initializing fs media store: %v", err)
+			log.Fatalf("error initializing fs media store: category=%s", dbutil.ErrorCategory(err))
 		}
 	default:
 		log.Fatalf("unknown media store: %s", s)
@@ -631,7 +632,7 @@ func initMedia(db *sqlx.DB, i18n *i18n.I18n, settings *setting.Manager) *media.M
 		RootURL: rootURL,
 	})
 	if err != nil {
-		log.Fatalf("error initializing media: %v", err)
+		log.Fatalf("error initializing media: category=%s", dbutil.ErrorCategory(err))
 	}
 	return media
 }
@@ -641,7 +642,7 @@ func initInbox(db *sqlx.DB, i18n *i18n.I18n) *inbox.Manager {
 	var lo = initLogger("inbox-manager")
 	mgr, err := inbox.New(lo, db, i18n, ko.MustString("app.encryption_key"))
 	if err != nil {
-		log.Fatalf("error initializing inbox manager: %v", err)
+		log.Fatalf("error initializing inbox manager: category=%s", dbutil.ErrorCategory(err))
 	}
 	return mgr
 }
@@ -655,7 +656,7 @@ func initAutomationEngine(db *sqlx.DB, i18n *i18n.I18n) *automation.Engine {
 		I18n: i18n,
 	})
 	if err != nil {
-		log.Fatalf("error initializing automation engine: %v", err)
+		log.Fatalf("error initializing automation engine: category=%s", dbutil.ErrorCategory(err))
 	}
 	return engine
 }
@@ -664,11 +665,11 @@ func initAutomationEngine(db *sqlx.DB, i18n *i18n.I18n) *automation.Engine {
 func initAutoAssigner(teamManager *team.Manager, userManager *user.Manager, conversationManager *conversation.Manager) *autoassigner.Engine {
 	systemUser, err := userManager.GetSystemUser()
 	if err != nil {
-		log.Fatalf("error fetching system user: %v", err)
+		log.Fatalf("error fetching system user: category=%s", dbutil.ErrorCategory(err))
 	}
 	e, err := autoassigner.New(teamManager, conversationManager, systemUser, initLogger("autoassigner"))
 	if err != nil {
-		log.Fatalf("error initializing auto assigner: %v", err)
+		log.Fatalf("error initializing auto assigner: category=%s", dbutil.ErrorCategory(err))
 	}
 	return e
 }
@@ -712,13 +713,13 @@ func initEmailInbox(inboxRecord imodels.Inbox, msgStore inbox.MessageStore, usrS
 		// Marshal updated config to JSON
 		updatedConfigJSON, err := json.Marshal(updatedConfig)
 		if err != nil {
-			log.Printf("ERROR: Failed to marshal updated config during token refresh for inbox %d: %v", inboxID, err)
+			log.Printf("ERROR: Failed to marshal updated config during token refresh for inbox %d: category=%s", inboxID, dbutil.ErrorCategory(err))
 			return err
 		}
 
 		// Persist updated config to DB
 		if err := mgr.UpdateConfig(inboxID, updatedConfigJSON); err != nil {
-			log.Printf("ERROR: Failed to persist refreshed tokens during operation for inbox %d: %v", inboxID, err)
+			log.Printf("ERROR: Failed to persist refreshed tokens during operation for inbox %d: category=%s", inboxID, dbutil.ErrorCategory(err))
 			return err
 		}
 
@@ -799,11 +800,11 @@ func startInboxes(ctx context.Context, mgr *inbox.Manager, msgStore inbox.Messag
 	mgr.SetUserStore(usrStore)
 
 	if err := mgr.InitInboxes(makeInboxInitializer(mgr, signAvatarURL)); err != nil {
-		log.Fatalf("error initializing inboxes: %v", err)
+		log.Fatalf("error initializing inboxes: category=%s", dbutil.ErrorCategory(err))
 	}
 
 	if err := mgr.Start(ctx); err != nil {
-		log.Fatalf("error starting inboxes: %v", err)
+		log.Fatalf("error starting inboxes: category=%s", dbutil.ErrorCategory(err))
 	}
 }
 
@@ -811,7 +812,7 @@ func startInboxes(ctx context.Context, mgr *inbox.Manager, msgStore inbox.Messag
 func initAuthz(i18n *i18n.I18n) *authz.Enforcer {
 	enforcer, err := authz.NewEnforcer(initLogger("authz"), i18n)
 	if err != nil {
-		log.Fatalf("error initializing authz: %v", err)
+		log.Fatalf("error initializing authz: category=%s", dbutil.ErrorCategory(err))
 	}
 	return enforcer
 }
@@ -828,14 +829,14 @@ func initAuth(o *oidc.Manager, rd *redis.Client, i18n *i18n.I18n, dialControl ss
 
 	providers, err := buildProviders(o)
 	if err != nil {
-		log.Fatalf("error initializing auth: %v", err)
+		log.Fatalf("error initializing auth: category=%s", dbutil.ErrorCategory(err))
 	}
 
 	secure := !ko.Bool("app.server.disable_secure_cookies")
 	sessionLifetime := ko.Duration("app.server.session_lifetime")
 	auth, err := auth_.New(auth_.Config{Providers: providers, SecureCookies: secure, SessionLifetime: sessionLifetime}, i18n, rd, lo, dialControl)
 	if err != nil {
-		log.Fatalf("error initializing auth: %v", err)
+		log.Fatalf("error initializing auth: category=%s", dbutil.ErrorCategory(err))
 	}
 
 	return auth
@@ -846,10 +847,10 @@ func reloadAuth(app *App) error {
 	app.lo.Info("reloading auth manager")
 	providers, err := buildProviders(app.oidc)
 	if err != nil {
-		log.Fatalf("error reloading auth: %v", err)
+		log.Fatalf("error reloading auth: category=%s", dbutil.ErrorCategory(err))
 	}
 	if err := app.auth.Reload(auth_.Config{Providers: providers}); err != nil {
-		app.lo.Error("error reloading auth", "error", err)
+		app.lo.Error("error reloading auth", "category", dbutil.ErrorCategory(err))
 		return err
 	}
 	return nil
@@ -889,7 +890,7 @@ func initOIDC(db *sqlx.DB, settings *setting.Manager, i18n *i18n.I18n) *oidc.Man
 		EncryptionKey: ko.MustString("app.encryption_key"),
 	}, settings)
 	if err != nil {
-		log.Fatalf("error initializing oidc: %v", err)
+		log.Fatalf("error initializing oidc: category=%s", dbutil.ErrorCategory(err))
 	}
 	return o
 }
@@ -903,7 +904,7 @@ func initI18n(fs stuffbin.FileSystem) *i18n.I18n {
 	}
 	i18n, err := loadI18nLang(lang, fs)
 	if err != nil {
-		log.Fatalf("error initializing i18n: %v", err)
+		log.Fatalf("error initializing i18n: category=%s", dbutil.ErrorCategory(err))
 	}
 	return i18n
 }
@@ -915,7 +916,7 @@ func initRedis() *redis.Client {
 	if redisURL != "" {
 		options, err := redis.ParseURL(redisURL)
 		if err != nil {
-			log.Fatalf("error parsing redis url: %v", err)
+			log.Fatalf("error parsing redis url: category=%s", dbutil.ErrorCategory(err))
 		}
 		return redis.NewClient(options)
 	}
@@ -947,7 +948,7 @@ func initDB() *sqlx.DB {
 
 	db, err := sqlx.Connect("postgres", dsn)
 	if err != nil {
-		log.Fatalf("error connecting to DB: %v", err)
+		log.Fatalf("error connecting to DB: category=%s", dbutil.ErrorCategory(err))
 	}
 
 	db.SetMaxOpenConns(ko.MustInt("db.max_open"))
@@ -966,7 +967,7 @@ func initRole(db *sqlx.DB, i18n *i18n.I18n) *role.Manager {
 		I18n: i18n,
 	})
 	if err != nil {
-		log.Fatalf("error initializing role manager: %v", err)
+		log.Fatalf("error initializing role manager: category=%s", dbutil.ErrorCategory(err))
 	}
 	return r
 }
@@ -979,7 +980,7 @@ func initStatus(db *sqlx.DB, i18n *i18n.I18n) *status.Manager {
 		I18n: i18n,
 	})
 	if err != nil {
-		log.Fatalf("error initializing status manager: %v", err)
+		log.Fatalf("error initializing status manager: category=%s", dbutil.ErrorCategory(err))
 	}
 	return manager
 }
@@ -992,7 +993,7 @@ func initPriority(db *sqlx.DB, i18n *i18n.I18n) *priority.Manager {
 		I18n: i18n,
 	})
 	if err != nil {
-		log.Fatalf("error initializing priority manager: %v", err)
+		log.Fatalf("error initializing priority manager: category=%s", dbutil.ErrorCategory(err))
 	}
 	return manager
 }
@@ -1009,7 +1010,7 @@ func initAI(ctx context.Context, db *sqlx.DB, i18n *i18n.I18n, dialControl ssrf.
 		DialControl:   dialControl,
 	})
 	if err != nil {
-		log.Fatalf("error initializing AI manager: %v", err)
+		log.Fatalf("error initializing AI manager: category=%s", dbutil.ErrorCategory(err))
 	}
 	return m
 }
@@ -1023,7 +1024,7 @@ func initHelpCenter(db *sqlx.DB, i18n *i18n.I18n, indexer helpcenter.ArticleInde
 		Indexer: indexer,
 	})
 	if err != nil {
-		log.Fatalf("error initializing help center manager: %v", err)
+		log.Fatalf("error initializing help center manager: category=%s", dbutil.ErrorCategory(err))
 	}
 	return m
 }
@@ -1039,7 +1040,7 @@ func initAIAgent(db *sqlx.DB, i18n *i18n.I18n, aiManager *ai.Manager, convo *con
 		MaxHistoryMessages: min(max(cmp.Or(ko.Int("ai_agent.max_history_messages"), 30), 5), 100),
 	}, aiManager, convo, mediaManager, settingManager, userManager, notifierService, rdb)
 	if err != nil {
-		log.Fatalf("error initializing AI agent manager: %v", err)
+		log.Fatalf("error initializing AI agent manager: category=%s", dbutil.ErrorCategory(err))
 	}
 	return m
 }
@@ -1053,7 +1054,7 @@ func initSearch(db *sqlx.DB, i18n *i18n.I18n) *search.Manager {
 		I18n: i18n,
 	})
 	if err != nil {
-		log.Fatalf("error initializing search manager: %v", err)
+		log.Fatalf("error initializing search manager: category=%s", dbutil.ErrorCategory(err))
 	}
 	return m
 }
@@ -1067,7 +1068,7 @@ func initCustomAttribute(db *sqlx.DB, i18n *i18n.I18n) *customAttribute.Manager 
 		I18n: i18n,
 	})
 	if err != nil {
-		log.Fatalf("error initializing custom attribute manager: %v", err)
+		log.Fatalf("error initializing custom attribute manager: category=%s", dbutil.ErrorCategory(err))
 	}
 	return m
 }
@@ -1081,7 +1082,7 @@ func initActivityLog(db *sqlx.DB, i18n *i18n.I18n) *activitylog.Manager {
 		I18n: i18n,
 	})
 	if err != nil {
-		log.Fatalf("error initializing activity log manager: %v", err)
+		log.Fatalf("error initializing activity log manager: category=%s", dbutil.ErrorCategory(err))
 	}
 	return m
 }
@@ -1095,7 +1096,7 @@ func initReport(db *sqlx.DB, i18n *i18n.I18n) *report.Manager {
 		I18n: i18n,
 	})
 	if err != nil {
-		log.Fatalf("error initializing report manager: %v", err)
+		log.Fatalf("error initializing report manager: category=%s", dbutil.ErrorCategory(err))
 	}
 	return m
 }
@@ -1110,7 +1111,7 @@ func initContextLink(db *sqlx.DB, i18n *i18n.I18n) *contextlink.Manager {
 		EncryptionKey: ko.MustString("app.encryption_key"),
 	})
 	if err != nil {
-		log.Fatalf("error initializing context link manager: %v", err)
+		log.Fatalf("error initializing context link manager: category=%s", dbutil.ErrorCategory(err))
 	}
 	return m
 }
@@ -1129,7 +1130,7 @@ func initWebhook(db *sqlx.DB, i18n *i18n.I18n, dialControl ssrf.Control) *webhoo
 		DialControl:   dialControl,
 	})
 	if err != nil {
-		log.Fatalf("error initializing webhook manager: %v", err)
+		log.Fatalf("error initializing webhook manager: category=%s", dbutil.ErrorCategory(err))
 	}
 	return m
 }
@@ -1143,7 +1144,7 @@ func initUserNotification(db *sqlx.DB, i18n *i18n.I18n) *notifier.UserNotificati
 		I18n: i18n,
 	})
 	if err != nil {
-		log.Fatalf("error initializing user notification manager: %v", err)
+		log.Fatalf("error initializing user notification manager: category=%s", dbutil.ErrorCategory(err))
 	}
 	return m
 }

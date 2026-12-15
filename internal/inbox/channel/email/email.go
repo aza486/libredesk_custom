@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/abhinavxd/libredesk/internal/dbutil"
 	"github.com/abhinavxd/libredesk/internal/inbox"
 	"github.com/abhinavxd/libredesk/internal/inbox/channel/email/oauth"
 	"github.com/abhinavxd/libredesk/internal/inbox/models"
@@ -59,6 +60,14 @@ type Opts struct {
 
 // New returns a new instance of the email inbox.
 func New(store inbox.MessageStore, userStore inbox.UserStore, opts Opts) (*Email, error) {
+	if opts.Config.AuthType == models.AuthTypeOAuth2 && (opts.Config.OAuth == nil || opts.Config.OAuth.AccessToken == "") {
+		return nil, errMailCredentials
+	}
+	for _, cfg := range opts.Config.IMAP {
+		if err := validateIMAPAuth(opts.Config.AuthType, opts.Config.OAuth, cfg); err != nil {
+			return nil, err
+		}
+	}
 	pools, err := NewSmtpPool(opts.Config.SMTP, opts.Config.OAuth)
 	if err != nil {
 		return nil, err
@@ -103,7 +112,7 @@ func (e *Email) Receive(ctx context.Context) error {
 		go func(cfg models.IMAPConfig) {
 			defer e.wg.Done()
 			if err := e.ReadIncomingMessages(ctx, cfg); err != nil {
-				e.lo.Error("error reading incoming messages", "error", err)
+				e.lo.Error("error reading incoming messages", "category", dbutil.ErrorCategory(err))
 			}
 		}(cfg)
 	}
@@ -162,6 +171,14 @@ func (e *Email) getCurrentConfig() models.Config {
 // refreshOAuthIfNeeded checks if OAuth token is expired and refreshes it if needed.
 // Returns a copy of the oauth config and whether it was refreshed.
 func (e *Email) refreshOAuthIfNeeded() (*models.OAuthConfig, bool, error) {
+	if e.authType == models.AuthTypeOAuth2 {
+		e.oauthMu.RLock()
+		missing := e.oauth == nil
+		e.oauthMu.RUnlock()
+		if missing {
+			return nil, false, errMailCredentials
+		}
+	}
 	if e.authType != models.AuthTypeOAuth2 {
 		return nil, false, nil
 	}
@@ -182,8 +199,8 @@ func (e *Email) refreshOAuthIfNeeded() (*models.OAuthConfig, bool, error) {
 	newOAuth, err := RefreshOAuthConfig(e.oauth)
 	if err != nil {
 		e.oauthMu.Unlock()
-		e.lo.Error("Failed to refresh OAuth token", "inbox_id", e.Identifier(), "error", err)
-		return nil, false, fmt.Errorf("OAuth token expired and refresh failed for inbox %d: %w", e.Identifier(), err)
+		e.lo.Error("Failed to refresh OAuth token", "inbox_id", e.Identifier(), "category", dbutil.ErrorCategory(err))
+		return nil, false, fmt.Errorf("OAuth token expired and refresh failed for inbox %d: %w", e.Identifier(), SafeTransportError(err))
 	}
 
 	// Update config with new tokens
@@ -195,7 +212,7 @@ func (e *Email) refreshOAuthIfNeeded() (*models.OAuthConfig, bool, error) {
 	if e.tokenRefreshCallback != nil {
 		updatedConfig := e.getCurrentConfig()
 		if err := e.tokenRefreshCallback(e.Identifier(), updatedConfig); err != nil {
-			e.lo.Error("Failed to persist refreshed tokens", "inbox_id", e.Identifier(), "error", err)
+			e.lo.Error("Failed to persist refreshed tokens", "inbox_id", e.Identifier(), "category", dbutil.ErrorCategory(err))
 		}
 	}
 
@@ -267,5 +284,8 @@ func RefreshOAuthConfig(currentToken *models.OAuthConfig) (*models.OAuthConfig, 
 		newOAuthConfig.RefreshToken = currentToken.RefreshToken
 	}
 
+	if newOAuthConfig.AccessToken == "" {
+		return nil, errMailCredentials
+	}
 	return newOAuthConfig, nil
 }

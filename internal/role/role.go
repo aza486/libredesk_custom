@@ -4,6 +4,7 @@ package role
 import (
 	"database/sql"
 	"embed"
+	"strings"
 
 	amodels "github.com/abhinavxd/libredesk/internal/authz/models"
 	"github.com/abhinavxd/libredesk/internal/dbutil"
@@ -64,7 +65,7 @@ func New(opts Opts) (*Manager, error) {
 func (u *Manager) GetAll() ([]models.Role, error) {
 	var roles = make([]models.Role, 0)
 	if err := u.q.GetAll.Select(&roles); err != nil {
-		u.lo.Error("error fetching roles", "error", err)
+		u.lo.Error("error fetching roles", "category", dbutil.ErrorCategory(err))
 		return roles, envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return roles, nil
@@ -77,7 +78,7 @@ func (u *Manager) Get(id int) (models.Role, error) {
 		if err == sql.ErrNoRows {
 			return role, envelope.NewError(envelope.NotFoundError, u.i18n.T("validation.notFoundRole"), nil)
 		}
-		u.lo.Error("error fetching role", "error", err)
+		u.lo.Error("error fetching role", "category", dbutil.ErrorCategory(err))
 		return role, envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return role, nil
@@ -110,7 +111,7 @@ func (u *Manager) Delete(id int) error {
 		}
 	}
 	if _, err := tx.Stmtx(u.q.Delete).Exec(id); err != nil {
-		u.lo.Error("error deleting role", "error", err)
+		u.lo.Error("error deleting role", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return tx.Commit()
@@ -118,6 +119,9 @@ func (u *Manager) Delete(id int) error {
 
 // Create creates a new role.
 func (u *Manager) Create(r models.Role) (models.Role, error) {
+	if strings.TrimSpace(r.Name) == "" {
+		return models.Role{}, envelope.NewError(envelope.InputError, "Role name is required", nil)
+	}
 	if r.Name == models.RoleCustomerSupport {
 		return models.Role{}, envelope.NewError(envelope.InputError, "Kundensupport is a reserved technical role; use installation/upgrade initialization", nil)
 	}
@@ -133,7 +137,7 @@ func (u *Manager) Create(r models.Role) (models.Role, error) {
 		if dbutil.IsUniqueViolationError(err) {
 			return models.Role{}, envelope.NewError(envelope.InputError, u.i18n.T("errors.alreadyExistsRole"), nil)
 		}
-		u.lo.Error("error inserting role", "error", err)
+		u.lo.Error("error inserting role", "category", dbutil.ErrorCategory(err))
 		return models.Role{}, envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return result, nil
@@ -141,6 +145,9 @@ func (u *Manager) Create(r models.Role) (models.Role, error) {
 
 // Update updates an existing role.
 func (u *Manager) Update(id int, r models.Role) (models.Role, error) {
+	if strings.TrimSpace(r.Name) == "" {
+		return models.Role{}, envelope.NewError(envelope.InputError, "Role name is required", nil)
+	}
 	validPermissions, err := u.filterValidPermissions(r.Permissions)
 	if err != nil {
 		return models.Role{}, err
@@ -178,7 +185,10 @@ func (u *Manager) Update(id int, r models.Role) (models.Role, error) {
 	}
 	var result models.Role
 	if err := tx.Stmtx(u.q.Update).Get(&result, id, r.Name, r.Description, pq.Array(validPermissions)); err != nil {
-		u.lo.Error("error updating role", "error", err)
+		if dbutil.IsUniqueViolationError(err) {
+			return models.Role{}, envelope.NewError(envelope.ConflictError, "Role name already exists", nil)
+		}
+		u.lo.Error("error updating role", "category", dbutil.ErrorCategory(err))
 		return models.Role{}, envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	if err := tx.Commit(); err != nil {
@@ -187,14 +197,14 @@ func (u *Manager) Update(id int, r models.Role) (models.Role, error) {
 	return result, nil
 }
 
-// filterValidPermissions filters out invalid permissions, logs warnings for unknown permissions.
+// filterValidPermissions accepts complete known permission sets or rejects them.
 func (u *Manager) filterValidPermissions(permissions []string) ([]string, error) {
 	validPermissions := make([]string, 0, len(permissions))
 	for _, perm := range permissions {
 		if amodels.PermissionExists(perm) {
 			validPermissions = append(validPermissions, perm)
 		} else {
-			u.lo.Warn("skipping unknown permission for role", "permission", perm)
+			return nil, envelope.NewError(envelope.InputError, "Unknown permission", nil)
 		}
 	}
 	return validPermissions, nil

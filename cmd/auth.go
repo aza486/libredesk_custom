@@ -7,6 +7,7 @@ import (
 
 	auth_ "github.com/abhinavxd/libredesk/internal/auth"
 	amodels "github.com/abhinavxd/libredesk/internal/auth/models"
+	"github.com/abhinavxd/libredesk/internal/dbutil"
 	"github.com/abhinavxd/libredesk/internal/envelope"
 	"github.com/abhinavxd/libredesk/internal/stringutil"
 	"github.com/abhinavxd/libredesk/internal/user/models"
@@ -37,14 +38,14 @@ func handleOIDCLogin(r *fastglue.Request) error {
 		providerID, err = strconv.Atoi(r.RequestCtx.UserValue("id").(string))
 	)
 	if err != nil {
-		app.lo.Error("error parsing provider id", "error", err)
+		app.lo.Error("error parsing provider id", "category", dbutil.ErrorCategory(err))
 		return redirectLoginError(r, oidcErrLoginFailed, next)
 	}
 
 	// Set a state and save it in the session, to prevent CSRF attacks.
 	state, err := stringutil.RandomAlphanumeric(32)
 	if err != nil {
-		app.lo.Error("error generating state", "error", err)
+		app.lo.Error("error generating state", "category", dbutil.ErrorCategory(err))
 		return redirectLoginError(r, oidcErrLoginFailed, next)
 	}
 
@@ -55,13 +56,13 @@ func handleOIDCLogin(r *fastglue.Request) error {
 	}
 
 	if err = app.auth.SetSessionValues(r, sessionValues); err != nil {
-		app.lo.Error("error saving state in session", "error", err)
+		app.lo.Error("error saving state in session", "category", dbutil.ErrorCategory(err))
 		return redirectLoginError(r, oidcErrLoginFailed, next)
 	}
 
 	authURL, err := app.auth.LoginURL(providerID, state)
 	if err != nil {
-		app.lo.Error("error getting oidc login url", "provider_id", providerID, "error", err)
+		app.lo.Error("error getting oidc login url", "provider_id", providerID, "category", dbutil.ErrorCategory(err))
 		return redirectLoginError(r, oidcErrLoginFailed, next)
 	}
 	app.lo.Debug("redirecting to oidc provider for login", "provider_id", providerID)
@@ -81,7 +82,7 @@ func handleOIDCCallback(r *fastglue.Request) error {
 	nextStr, _ := next.(string)
 
 	if err != nil {
-		app.lo.Error("error parsing provider id", "error", err)
+		app.lo.Error("error parsing provider id", "category", dbutil.ErrorCategory(err))
 		return redirectLoginError(r, oidcErrLoginFailed, nextStr)
 	}
 
@@ -89,19 +90,18 @@ func handleOIDCCallback(r *fastglue.Request) error {
 
 	// Providers redirect back with an error param instead of a code when the handshake fails on their side (RFC 6749 4.1.2.1).
 	if oauthErr := string(r.RequestCtx.QueryArgs().Peek("error")); oauthErr != "" {
-		desc := string(r.RequestCtx.QueryArgs().Peek("error_description"))
 		if oauthErr == "access_denied" {
-			app.lo.Warn("oidc sign-in cancelled or denied at provider", "provider_id", providerID, "description", desc)
+			app.lo.Warn("oidc sign-in cancelled or denied at provider", "provider_id", providerID)
 			return redirectLoginError(r, oidcErrAccessDenied, nextStr)
 		}
-		app.lo.Error("oidc provider returned an error on callback", "provider_id", providerID, "oauth_error", oauthErr, "description", desc)
+		app.lo.Error("oidc provider returned an error on callback", "provider_id", providerID, "category", "oauth_callback_failed")
 		return redirectLoginError(r, oidcErrLoginFailed, nextStr)
 	}
 
 	// Compare the state from the session with the state from the query.
 	sessionState, err := app.auth.GetSessionValue(r, oidcStateSessKey)
 	if err != nil {
-		app.lo.Error("error getting oidc state from session, the session cookie may be missing or expired", "provider_id", providerID, "error", err)
+		app.lo.Error("error getting oidc state from session, the session cookie may be missing or expired", "provider_id", providerID, "category", dbutil.ErrorCategory(err))
 		return redirectLoginError(r, oidcErrSessionExpired, nextStr)
 	}
 	if state != sessionState {
@@ -122,7 +122,7 @@ func handleOIDCCallback(r *fastglue.Request) error {
 	user, err := app.user.GetAgent(0, email)
 	if err != nil {
 		if e, ok := err.(envelope.Error); ok && e.ErrorType == envelope.NotFoundError {
-			app.lo.Warn("no agent account matching oidc email", "provider_id", providerID, "email", email)
+			app.lo.Warn("no agent account matching oidc email", "provider_id", providerID)
 			return redirectLoginError(r, oidcErrNoAccount, nextStr)
 		}
 		return redirectLoginError(r, oidcErrLoginFailed, nextStr)
@@ -144,22 +144,22 @@ func handleOIDCCallback(r *fastglue.Request) error {
 		FirstName: user.FirstName,
 		LastName:  user.LastName,
 	}, r); err != nil {
-		app.lo.Error("error saving session for oidc login", "user_id", user.ID, "error", err)
+		app.lo.Error("error saving session for oidc login", "user_id", user.ID, "category", dbutil.ErrorCategory(err))
 		return redirectLoginError(r, oidcErrLoginFailed, nextStr)
 	}
 
 	if err := app.user.UpdateLastLoginAt(user.ID); err != nil {
-		app.lo.Error("error updating last login at for oidc login", "user_id", user.ID, "error", err)
+		app.lo.Error("error updating last login at for oidc login", "user_id", user.ID, "category", dbutil.ErrorCategory(err))
 	}
 
 	app.user.InvalidateAgentCache(user.ID)
 
 	// Insert activity log.
 	if err := app.activityLog.Login(user.ID, user.Email.String, ip); err != nil {
-		app.lo.Error("error creating login activity log", "error", err)
+		app.lo.Error("error creating login activity log", "category", dbutil.ErrorCategory(err))
 	}
 
-	app.lo.Info("oidc login successful", "provider_id", providerID, "user_id", user.ID, "email", user.Email.String)
+	app.lo.Info("oidc login successful", "provider_id", providerID, "user_id", user.ID)
 
 	redirectURL := "/"
 	if nextStr != "" {

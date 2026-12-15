@@ -61,7 +61,7 @@ func (m *Manager) Get(id int) (models.Macro, error) {
 		if err == sql.ErrNoRows {
 			return macro, envelope.NewError(envelope.NotFoundError, m.i18n.T("validation.notFoundMacro"), nil)
 		}
-		m.lo.Error("error getting macro", "error", err)
+		m.lo.Error("error getting macro", "category", dbutil.ErrorCategory(err))
 		return macro, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return macro, nil
@@ -72,8 +72,8 @@ func (m *Manager) Create(name, messageContent string, userID, teamID *int, visib
 	var createdMacro models.Macro
 	err := m.q.Create.Get(&createdMacro, name, messageContent, userID, teamID, visibility, pq.StringArray(visibleWhen), actions)
 	if err != nil {
-		m.lo.Error("error creating macro", "error", err)
-		return models.Macro{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
+		m.lo.Error("error creating macro", "category", dbutil.ErrorCategory(err))
+		return models.Macro{}, dbutil.WriteError(err)
 	}
 	return createdMacro, nil
 }
@@ -83,8 +83,8 @@ func (m *Manager) Update(id int, name, messageContent string, userID, teamID *in
 	var updatedMacro models.Macro
 	err := m.q.Update.Get(&updatedMacro, id, name, messageContent, userID, teamID, visibility, pq.StringArray(visibleWhen), actions)
 	if err != nil {
-		m.lo.Error("error updating macro", "error", err)
-		return models.Macro{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
+		m.lo.Error("error updating macro", "category", dbutil.ErrorCategory(err))
+		return models.Macro{}, dbutil.WriteError(err)
 	}
 	return updatedMacro, nil
 }
@@ -94,7 +94,7 @@ func (m *Manager) GetAll() ([]models.Macro, error) {
 	macros := make([]models.Macro, 0)
 	err := m.q.GetAll.Select(&macros)
 	if err != nil {
-		m.lo.Error("error fetching macros", "error", err)
+		m.lo.Error("error fetching macros", "category", dbutil.ErrorCategory(err))
 		return nil, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return macros, nil
@@ -104,7 +104,7 @@ func (m *Manager) GetAll() ([]models.Macro, error) {
 func (m *Manager) Delete(id int) error {
 	result, err := m.q.Delete.Exec(id)
 	if err != nil {
-		m.lo.Error("error deleting macro", "error", err)
+		m.lo.Error("error deleting macro", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	if rows, _ := result.RowsAffected(); rows == 0 {
@@ -116,7 +116,7 @@ func (m *Manager) Delete(id int) error {
 // IncrementUsageCount increments the usage count of a macro.
 func (m *Manager) IncrementUsageCount(id int) error {
 	if _, err := m.q.IncrUsageCount.Exec(id); err != nil {
-		m.lo.Error("error incrementing usage count", "error", err)
+		m.lo.Error("error incrementing usage count", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return nil

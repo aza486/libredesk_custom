@@ -9,9 +9,14 @@ describe('API: context links', () => {
   beforeEach(() => cy.login())
 
   it('rejects a create with no name', () => {
-    cy.api('POST', '/api/v1/context-links', { name: '', url_template: urlTemplate }, {
-      failOnStatusCode: false
-    }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/context-links',
+      { name: '', url_template: urlTemplate },
+      {
+        failOnStatusCode: false
+      }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
       expect(body.message).to.match(/name/i)
@@ -19,9 +24,14 @@ describe('API: context links', () => {
   })
 
   it('rejects a create with no url template', () => {
-    cy.api('POST', '/api/v1/context-links', { name, url_template: '' }, {
-      failOnStatusCode: false
-    }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/context-links',
+      { name, url_template: '' },
+      {
+        failOnStatusCode: false
+      }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
       expect(body.message).to.match(/url_template/i)
@@ -29,9 +39,16 @@ describe('API: context links', () => {
   })
 
   it('rejects a secret that is not exactly 32 characters', () => {
-    cy.api('POST', '/api/v1/context-links', {
-      name, url_template: urlTemplate, secret: 'too-short'
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/context-links',
+      {
+        name,
+        url_template: urlTemplate,
+        secret: 'too-short'
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
@@ -39,7 +56,8 @@ describe('API: context links', () => {
 
   it('defaults the token expiry when it is omitted', () => {
     cy.api('POST', '/api/v1/context-links', {
-      name: `${name}-noexp`, url_template: urlTemplate
+      name: `${name}-noexp`,
+      url_template: urlTemplate
     }).then(({ body }) => {
       expect(body.data.token_expiry_seconds).to.eq(1200)
       cy.api('DELETE', `/api/v1/context-links/${body.data.id}`)
@@ -48,7 +66,9 @@ describe('API: context links', () => {
 
   it('clamps a non-positive token expiry to the default', () => {
     cy.api('POST', '/api/v1/context-links', {
-      name: `${name}-negexp`, url_template: urlTemplate, token_expiry_seconds: -5
+      name: `${name}-negexp`,
+      url_template: urlTemplate,
+      token_expiry_seconds: -5
     }).then(({ status, body }) => {
       expect(status).to.eq(200)
       expect(body.data.token_expiry_seconds).to.eq(1200)
@@ -94,7 +114,10 @@ describe('API: context links', () => {
     cy.api('GET', '/api/v1/context-links').then(({ status, body }) => {
       expect(status).to.eq(200)
       const rows = body.data.results || body.data
-      expect(rows.some((l) => l.id === linkId), 'created link in list').to.be.true
+      expect(
+        rows.some((l) => l.id === linkId),
+        'created link in list'
+      ).to.be.true
     })
   })
 
@@ -102,7 +125,10 @@ describe('API: context links', () => {
     cy.api('GET', '/api/v1/context-links/active').then(({ status, body }) => {
       expect(status).to.eq(200)
       const rows = body.data.results || body.data
-      expect(rows.some((l) => l.id === linkId), 'created link in active list').to.be.true
+      expect(
+        rows.some((l) => l.id === linkId),
+        'created link in active list'
+      ).to.be.true
     })
   })
 
@@ -113,7 +139,9 @@ describe('API: context links', () => {
       secret: '',
       token_expiry_seconds: 900,
       is_active: false
-    }).its('status').should('eq', 200)
+    })
+      .its('status')
+      .should('eq', 200)
 
     cy.api('GET', `/api/v1/context-links/${linkId}`).then(({ body }) => {
       expect(body.data.name).to.eq(`${name}-renamed`)
@@ -126,7 +154,10 @@ describe('API: context links', () => {
   it('drops an inactive link from the active list', () => {
     cy.api('GET', '/api/v1/context-links/active').then(({ body }) => {
       const rows = body.data.results || body.data
-      expect(rows.some((l) => l.id === linkId), 'inactive link hidden').to.be.false
+      expect(
+        rows.some((l) => l.id === linkId),
+        'inactive link hidden'
+      ).to.be.false
     })
   })
 
@@ -134,40 +165,47 @@ describe('API: context links', () => {
     cy.api('PUT', `/api/v1/context-links/${linkId}/toggle`)
       .its('body.data.is_active')
       .should('eq', true)
-    cy.api('GET', `/api/v1/context-links/${linkId}`)
-      .its('body.data.is_active')
-      .should('eq', true)
+    cy.api('GET', `/api/v1/context-links/${linkId}`).its('body.data.is_active').should('eq', true)
   })
 
   it('rejects a url build with no conversation uuid', () => {
-    cy.api('GET', `/api/v1/context-links/${linkId}/url`, null, { failOnStatusCode: false })
-      .then(({ status, body }) => {
+    cy.api('GET', `/api/v1/context-links/${linkId}/url`, null, { failOnStatusCode: false }).then(
+      ({ status, body }) => {
         expect(status).to.eq(400)
         expect(body.error_type).to.eq('InputException')
-      })
+      }
+    )
   })
 
   it('404s on a context link that does not exist', () => {
-    cy.api('GET', '/api/v1/context-links/99999999', null, { failOnStatusCode: false })
-      .then(({ status, body }) => {
+    cy.api('GET', '/api/v1/context-links/99999999', null, { failOnStatusCode: false }).then(
+      ({ status, body }) => {
         expect(status).to.eq(404)
         expect(body.error_type).to.eq('NotFoundException')
-      })
+      }
+    )
   })
 
   it('rejects a non-numeric id', () => {
-    cy.api('GET', '/api/v1/context-links/abc', null, { failOnStatusCode: false })
-      .then(({ status, body }) => {
+    cy.api('GET', '/api/v1/context-links/abc', null, { failOnStatusCode: false }).then(
+      ({ status, body }) => {
         expect(status).to.eq(400)
         expect(body.error_type).to.eq('InputException')
-      })
+      }
+    )
   })
 
-  // Updating a missing row returns 500 GeneralException, not a 404.
-  it.skip('404s when updating a context link that does not exist', () => {
-    cy.api('PUT', '/api/v1/context-links/99999999', {
-      name: 'ghost', url_template: 'https://example.com'
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+  // Historical regression: Updating a missing row returns 500 GeneralException, not a 404.
+  it('404s when updating a context link that does not exist', () => {
+    cy.api(
+      'PUT',
+      '/api/v1/context-links/99999999',
+      {
+        name: 'ghost',
+        url_template: 'https://example.com'
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(404)
       expect(body.error_type).to.eq('NotFoundException')
     })

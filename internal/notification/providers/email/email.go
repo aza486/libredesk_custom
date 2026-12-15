@@ -52,7 +52,7 @@ func (e *Email) Name() string {
 // send sends an email message.
 func (e *Email) send(em smtppool.Email) error {
 	srv := e.selectSmtpPool()
-	return srv.Send(em)
+	return email.SafeTransportError(srv.Send(em))
 }
 
 // selectSmtpPool selects a random SMTP pool if multiple are available.

@@ -7,9 +7,15 @@ describe('API: sla', () => {
   beforeEach(() => cy.login())
 
   it('rejects a create with no name', () => {
-    cy.api('POST', '/api/v1/sla', {
-      first_response_time: '1h', resolution_time: '2h'
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/sla',
+      {
+        first_response_time: '1h',
+        resolution_time: '2h'
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
       expect(body.message).to.match(/name/i)
@@ -17,50 +23,86 @@ describe('API: sla', () => {
   })
 
   it('rejects a create with no durations at all', () => {
-    cy.api('POST', '/api/v1/sla', { name: `${name}-nodur` }, {
-      failOnStatusCode: false
-    }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/sla',
+      { name: `${name}-nodur` },
+      {
+        failOnStatusCode: false
+      }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('rejects a malformed duration', () => {
-    cy.api('POST', '/api/v1/sla', {
-      name: `${name}-baddur`, first_response_time: 'nonsense', resolution_time: '2h'
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/sla',
+      {
+        name: `${name}-baddur`,
+        first_response_time: 'nonsense',
+        resolution_time: '2h'
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('rejects a duration under one minute', () => {
-    cy.api('POST', '/api/v1/sla', {
-      name: `${name}-submin`, first_response_time: '30s', resolution_time: '2h'
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/sla',
+      {
+        name: `${name}-submin`,
+        first_response_time: '30s',
+        resolution_time: '2h'
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('rejects a first response time later than the resolution time', () => {
-    cy.api('POST', '/api/v1/sla', {
-      name: `${name}-order`, first_response_time: '5h', resolution_time: '1h'
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/sla',
+      {
+        name: `${name}-order`,
+        first_response_time: '5h',
+        resolution_time: '1h'
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('rejects a notification with no recipients', () => {
-    cy.api('POST', '/api/v1/sla', {
-      name: `${name}-norecip`,
-      first_response_time: '1h',
-      resolution_time: '2h',
-      notifications: [
-        { type: 'breach', metric: 'first_response', time_delay_type: 'immediately', recipients: [] }
-      ]
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/sla',
+      {
+        name: `${name}-norecip`,
+        first_response_time: '1h',
+        resolution_time: '2h',
+        notifications: [
+          {
+            type: 'breach',
+            metric: 'first_response',
+            time_delay_type: 'immediately',
+            recipients: []
+          }
+        ]
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
       expect(body.message).to.match(/recipients/i)
@@ -68,20 +110,25 @@ describe('API: sla', () => {
   })
 
   it('rejects a notification with a malformed time delay', () => {
-    cy.api('POST', '/api/v1/sla', {
-      name: `${name}-baddelay`,
-      first_response_time: '1h',
-      resolution_time: '2h',
-      notifications: [
-        {
-          type: 'warning',
-          metric: 'first_response',
-          time_delay_type: 'before',
-          time_delay: 'nonsense',
-          recipients: ['assigned_user']
-        }
-      ]
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/sla',
+      {
+        name: `${name}-baddelay`,
+        first_response_time: '1h',
+        resolution_time: '2h',
+        notifications: [
+          {
+            type: 'warning',
+            metric: 'first_response',
+            time_delay_type: 'before',
+            time_delay: 'nonsense',
+            recipients: ['assigned_user']
+          }
+        ]
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
@@ -89,19 +136,32 @@ describe('API: sla', () => {
 
   // first_response_time and resolution_time are both NOT NULL in sla_policies, so this 500s.
   it.skip('rejects a create that omits resolution time', () => {
-    cy.api('POST', '/api/v1/sla', {
-      name: `${name}-onlyfrt`, first_response_time: '1h'
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/sla',
+      {
+        name: `${name}-onlyfrt`,
+        first_response_time: '1h'
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
-  // Name over 140 chars hits the DB check constraint and 500s.
-  it.skip('rejects a name over the length limit', () => {
-    cy.api('POST', '/api/v1/sla', {
-      name: 'x'.repeat(200), first_response_time: '1h', resolution_time: '2h'
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+  // Historical regression: Name over 140 chars hits the DB check constraint and 500s.
+  it('rejects a name over the length limit', () => {
+    cy.api(
+      'POST',
+      '/api/v1/sla',
+      {
+        name: 'x'.repeat(200),
+        first_response_time: '1h',
+        resolution_time: '2h'
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
@@ -152,7 +212,10 @@ describe('API: sla', () => {
     cy.api('GET', '/api/v1/sla').then(({ status, body }) => {
       expect(status).to.eq(200)
       const rows = body.data.results || body.data
-      expect(rows.some((s) => s.id === slaId), 'created sla in list').to.be.true
+      expect(
+        rows.some((s) => s.id === slaId),
+        'created sla in list'
+      ).to.be.true
     })
   })
 
@@ -162,7 +225,9 @@ describe('API: sla', () => {
       description: 'updated by the api spec',
       first_response_time: '45m',
       resolution_time: '3h'
-    }).its('status').should('eq', 200)
+    })
+      .its('status')
+      .should('eq', 200)
 
     cy.api('GET', `/api/v1/sla/${slaId}`).then(({ body }) => {
       expect(body.data.name).to.eq(`${name}-renamed`)
@@ -173,35 +238,50 @@ describe('API: sla', () => {
   })
 
   it('rejects an update with no name', () => {
-    cy.api('PUT', `/api/v1/sla/${slaId}`, {
-      first_response_time: '1h', resolution_time: '2h'
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'PUT',
+      `/api/v1/sla/${slaId}`,
+      {
+        first_response_time: '1h',
+        resolution_time: '2h'
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('404s on an sla that does not exist', () => {
-    cy.api('GET', '/api/v1/sla/99999999', null, { failOnStatusCode: false })
-      .then(({ status, body }) => {
+    cy.api('GET', '/api/v1/sla/99999999', null, { failOnStatusCode: false }).then(
+      ({ status, body }) => {
         expect(status).to.eq(404)
         expect(body.error_type).to.eq('NotFoundException')
-      })
+      }
+    )
   })
 
   it('rejects a non numeric id', () => {
-    cy.api('GET', '/api/v1/sla/not-a-number', null, { failOnStatusCode: false })
-      .then(({ status, body }) => {
+    cy.api('GET', '/api/v1/sla/not-a-number', null, { failOnStatusCode: false }).then(
+      ({ status, body }) => {
         expect(status).to.eq(400)
         expect(body.error_type).to.eq('InputException')
-      })
+      }
+    )
   })
 
-  // Update of a missing row 500s instead of reporting it as not found.
-  it.skip('404s on an update of an sla that does not exist', () => {
-    cy.api('PUT', '/api/v1/sla/99999999', {
-      name: 'ghost', first_response_time: '1h', resolution_time: '2h'
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+  // Historical regression: Update of a missing row 500s instead of reporting it as not found.
+  it('404s on an update of an sla that does not exist', () => {
+    cy.api(
+      'PUT',
+      '/api/v1/sla/99999999',
+      {
+        name: 'ghost',
+        first_response_time: '1h',
+        resolution_time: '2h'
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(404)
       expect(body.error_type).to.eq('NotFoundException')
     })

@@ -7,9 +7,17 @@ describe('API: macros', () => {
   beforeEach(() => cy.login())
 
   it('rejects a create with no name', () => {
-    cy.api('POST', '/api/v1/macros', {
-      message_content: 'hi', visibility: 'all', visible_when: ['replying'], actions: []
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/macros',
+      {
+        message_content: 'hi',
+        visibility: 'all',
+        visible_when: ['replying'],
+        actions: []
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
       expect(body.message).to.match(/name/i)
@@ -17,13 +25,18 @@ describe('API: macros', () => {
   })
 
   it('rejects a create with no visible_when', () => {
-    cy.api('POST', '/api/v1/macros', {
-      name: `${name}-novw`,
-      message_content: 'hi',
-      visibility: 'all',
-      visible_when: [],
-      actions: []
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/macros',
+      {
+        name: `${name}-novw`,
+        message_content: 'hi',
+        visibility: 'all',
+        visible_when: [],
+        actions: []
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
       expect(body.message).to.match(/visible_when/i)
@@ -31,84 +44,114 @@ describe('API: macros', () => {
   })
 
   it('rejects an action with an empty value', () => {
-    cy.api('POST', '/api/v1/macros', {
-      name: `${name}-emptyaction`,
-      message_content: 'hi',
-      visibility: 'all',
-      visible_when: ['replying'],
-      actions: [{ type: 'set_priority', value: [] }]
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/macros',
+      {
+        name: `${name}-emptyaction`,
+        message_content: 'hi',
+        visibility: 'all',
+        visible_when: ['replying'],
+        actions: [{ type: 'set_priority', value: [] }]
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('rejects a numeric user_id', () => {
-    cy.api('POST', '/api/v1/macros', {
-      name: `${name}-numuser`,
-      message_content: 'hi',
-      visibility: 'user',
-      visible_when: ['replying'],
-      user_id: 1,
-      actions: []
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'POST',
+      '/api/v1/macros',
+      {
+        name: `${name}-numuser`,
+        message_content: 'hi',
+        visibility: 'user',
+        visible_when: ['replying'],
+        user_id: 1,
+        actions: []
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
-  // An unknown visibility reaches the macro_visibility enum insert and 500s.
-  it.skip('rejects an unknown visibility', () => {
-    cy.api('POST', '/api/v1/macros', {
-      name: `${name}-badvis`,
-      message_content: 'hi',
-      visibility: 'not_a_visibility',
-      visible_when: ['replying'],
-      actions: []
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+  // Historical regression: An unknown visibility reaches the macro_visibility enum insert and 500s.
+  it('rejects an unknown visibility', () => {
+    cy.api(
+      'POST',
+      '/api/v1/macros',
+      {
+        name: `${name}-badvis`,
+        message_content: 'hi',
+        visibility: 'not_a_visibility',
+        visible_when: ['replying'],
+        actions: []
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
-  // An unknown visible_when reaches the macro_visible_when enum insert and 500s.
-  it.skip('rejects an unknown visible_when', () => {
-    cy.api('POST', '/api/v1/macros', {
-      name: `${name}-badvw`,
-      message_content: 'hi',
-      visibility: 'all',
-      visible_when: ['not_a_moment'],
-      actions: []
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+  // Historical regression: An unknown visible_when reaches the macro_visible_when enum insert and 500s.
+  it('rejects an unknown visible_when', () => {
+    cy.api(
+      'POST',
+      '/api/v1/macros',
+      {
+        name: `${name}-badvw`,
+        message_content: 'hi',
+        visibility: 'all',
+        visible_when: ['not_a_moment'],
+        actions: []
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
-  // A user_id with no matching user trips the foreign key and 500s.
-  it.skip('rejects a user_id that does not exist', () => {
-    cy.api('POST', '/api/v1/macros', {
-      name: `${name}-ghostuser`,
-      message_content: 'hi',
-      visibility: 'user',
-      visible_when: ['replying'],
-      user_id: '99999999',
-      actions: []
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+  // Historical regression: A user_id with no matching user trips the foreign key and 500s.
+  it('rejects a user_id that does not exist', () => {
+    cy.api(
+      'POST',
+      '/api/v1/macros',
+      {
+        name: `${name}-ghostuser`,
+        message_content: 'hi',
+        visibility: 'user',
+        visible_when: ['replying'],
+        user_id: '99999999',
+        actions: []
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
-  // Name over 140 chars hits the DB check constraint and 500s.
-  it.skip('rejects a name over the length limit', () => {
-    cy.api('POST', '/api/v1/macros', {
-      name: 'x'.repeat(200),
-      message_content: 'hi',
-      visibility: 'all',
-      visible_when: ['replying'],
-      actions: []
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+  // Historical regression: Name over 140 chars hits the DB check constraint and 500s.
+  it('rejects a name over the length limit', () => {
+    cy.api(
+      'POST',
+      '/api/v1/macros',
+      {
+        name: 'x'.repeat(200),
+        message_content: 'hi',
+        visibility: 'all',
+        visible_when: ['replying'],
+        actions: []
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
@@ -148,7 +191,10 @@ describe('API: macros', () => {
     cy.api('GET', '/api/v1/macros').then(({ status, body }) => {
       expect(status).to.eq(200)
       const rows = body.data.results || body.data
-      expect(rows.some((m) => m.id === macroId), 'created macro in list').to.be.true
+      expect(
+        rows.some((m) => m.id === macroId),
+        'created macro in list'
+      ).to.be.true
     })
   })
 
@@ -159,7 +205,9 @@ describe('API: macros', () => {
       visibility: 'all',
       visible_when: ['starting_conversation'],
       actions: []
-    }).its('status').should('eq', 200)
+    })
+      .its('status')
+      .should('eq', 200)
 
     cy.api('GET', `/api/v1/macros/${macroId}`).then(({ body }) => {
       expect(body.data.name).to.eq(`${name}-renamed`)
@@ -170,47 +218,63 @@ describe('API: macros', () => {
   })
 
   it('rejects an update with no name', () => {
-    cy.api('PUT', `/api/v1/macros/${macroId}`, {
-      message_content: 'hi', visibility: 'all', visible_when: ['replying'], actions: []
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+    cy.api(
+      'PUT',
+      `/api/v1/macros/${macroId}`,
+      {
+        message_content: 'hi',
+        visibility: 'all',
+        visible_when: ['replying'],
+        actions: []
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(400)
       expect(body.error_type).to.eq('InputException')
     })
   })
 
   it('404s on a macro that does not exist', () => {
-    cy.api('GET', '/api/v1/macros/99999999', null, { failOnStatusCode: false })
-      .then(({ status, body }) => {
+    cy.api('GET', '/api/v1/macros/99999999', null, { failOnStatusCode: false }).then(
+      ({ status, body }) => {
         expect(status).to.eq(404)
         expect(body.error_type).to.eq('NotFoundException')
-      })
+      }
+    )
   })
 
   it('rejects a non numeric id', () => {
-    cy.api('GET', '/api/v1/macros/not-a-number', null, { failOnStatusCode: false })
-      .then(({ status, body }) => {
+    cy.api('GET', '/api/v1/macros/not-a-number', null, { failOnStatusCode: false }).then(
+      ({ status, body }) => {
         expect(status).to.eq(400)
         expect(body.error_type).to.eq('InputException')
-      })
+      }
+    )
   })
 
   it('404s on a delete of a macro that does not exist', () => {
-    cy.api('DELETE', '/api/v1/macros/99999999', null, { failOnStatusCode: false })
-      .then(({ status, body }) => {
+    cy.api('DELETE', '/api/v1/macros/99999999', null, { failOnStatusCode: false }).then(
+      ({ status, body }) => {
         expect(status).to.eq(404)
         expect(body.error_type).to.eq('NotFoundException')
-      })
+      }
+    )
   })
 
-  // Update of a missing row 500s instead of reporting it as not found.
-  it.skip('404s on an update of a macro that does not exist', () => {
-    cy.api('PUT', '/api/v1/macros/99999999', {
-      name: 'ghost',
-      message_content: 'hi',
-      visibility: 'all',
-      visible_when: ['replying'],
-      actions: []
-    }, { failOnStatusCode: false }).then(({ status, body }) => {
+  // Historical regression: Update of a missing row 500s instead of reporting it as not found.
+  it('404s on an update of a macro that does not exist', () => {
+    cy.api(
+      'PUT',
+      '/api/v1/macros/99999999',
+      {
+        name: 'ghost',
+        message_content: 'hi',
+        visibility: 'all',
+        visible_when: ['replying'],
+        actions: []
+      },
+      { failOnStatusCode: false }
+    ).then(({ status, body }) => {
       expect(status).to.eq(404)
       expect(body.error_type).to.eq('NotFoundException')
     })

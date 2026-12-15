@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/abhinavxd/libredesk/internal/dbutil"
 	"github.com/abhinavxd/libredesk/internal/envelope"
 	"github.com/abhinavxd/libredesk/internal/inbox"
 	"github.com/abhinavxd/libredesk/internal/inbox/channel/email/oauth"
@@ -98,7 +99,7 @@ func handleOAuthAuthorize(r *fastglue.Request) error {
 	// Generate secure random state
 	state, err := stringutil.RandomAlphanumeric(32)
 	if err != nil {
-		app.lo.Error("Failed to generate OAuth state", "error", err)
+		app.lo.Error("Failed to generate OAuth state", "category", dbutil.ErrorCategory(err))
 		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, app.i18n.T("globals.messages.somethingWentWrong"), nil, envelope.GeneralError)
 	}
 
@@ -125,13 +126,13 @@ func handleOAuthAuthorize(r *fastglue.Request) error {
 	}
 
 	if err := app.redis.HSet(ctx, redisKey, oauthData).Err(); err != nil {
-		app.lo.Error("Failed to store OAuth state in Redis", "error", err)
+		app.lo.Error("Failed to store OAuth state in Redis", "category", dbutil.ErrorCategory(err))
 		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, app.i18n.Ts("globals.messages.somethingWentWrong"), nil, envelope.GeneralError)
 	}
 
 	// Set 15 min expiry (auto-cleanup)
 	if err := app.redis.Expire(ctx, redisKey, 15*time.Minute).Err(); err != nil {
-		app.lo.Error("Failed to set expiry for OAuth state in Redis", "error", err)
+		app.lo.Error("Failed to set expiry for OAuth state in Redis", "category", dbutil.ErrorCategory(err))
 		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, app.i18n.Ts("globals.messages.somethingWentWrong"), nil, envelope.GeneralError)
 	}
 
@@ -144,8 +145,8 @@ func handleOAuthAuthorize(r *fastglue.Request) error {
 		req.TenantID,
 	)
 	if err != nil {
-		app.lo.Error("Failed to build authorization URL", "error", err)
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, err.Error(), nil, envelope.InputError)
+		app.lo.Error("Failed to build authorization URL", "category", dbutil.ErrorCategory(err))
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "Authentication provider operation failed", nil, envelope.InputError)
 	}
 
 	return r.SendEnvelope(authURL)
@@ -162,9 +163,7 @@ func handleOAuthCallback(r *fastglue.Request) error {
 
 	// Check if user denied authorization
 	if code == "" {
-		errorMsg := string(r.RequestCtx.QueryArgs().Peek("error"))
-		errorDesc := string(r.RequestCtx.QueryArgs().Peek("error_description"))
-		app.lo.Error("OAuth authorization failed", "error", errorMsg, "description", errorDesc)
+		app.lo.Error("OAuth authorization failed", "category", "oauth_callback_failed")
 		return r.Redirect("/admin/inboxes?error=oauth_denied", fasthttp.StatusFound, nil, "")
 	}
 
@@ -176,7 +175,7 @@ func handleOAuthCallback(r *fastglue.Request) error {
 	redisKey := "inbox_oauth:" + state
 	oauthData, err := app.redis.HGetAll(ctx, redisKey).Result()
 	if err != nil || len(oauthData) == 0 {
-		app.lo.Error("Invalid or expired OAuth state", "error", err, "state", state)
+		app.lo.Error("Invalid or expired OAuth state", "category", dbutil.ErrorCategory(err), "state", state)
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest,
 			app.i18n.Ts("globals.messages.somethingWentWrong"), nil, envelope.InputError)
 	}
@@ -210,14 +209,14 @@ func handleOAuthCallback(r *fastglue.Request) error {
 		tenantID,
 	)
 	if err != nil {
-		app.lo.Error("Failed to exchange code for tokens", "error", err)
+		app.lo.Error("Failed to exchange code for tokens", "category", dbutil.ErrorCategory(err))
 		return r.Redirect("/admin/inboxes?error=token_exchange_failed", fasthttp.StatusFound, nil, "")
 	}
 
 	// Get user email from provider
 	userEmail, err := getUserEmailFromProvider(provider, token)
 	if err != nil {
-		app.lo.Error("Failed to get user email from provider", "error", err)
+		app.lo.Error("Failed to get user email from provider", "category", dbutil.ErrorCategory(err))
 		return r.Redirect("/admin/inboxes?error=email_fetch_failed", fasthttp.StatusFound, nil, "")
 	}
 
@@ -235,7 +234,7 @@ func handleOAuthCallback(r *fastglue.Request) error {
 	// Extract email address for comparison (handles "Name <email>" format)
 	userEmailAddr, err := stringutil.ExtractEmail(userEmail)
 	if err != nil {
-		app.lo.Error("error extracting email address", "email", userEmail, "error", err)
+		app.lo.Error("error extracting email address", "email", userEmail, "category", dbutil.ErrorCategory(err))
 		// Fallback
 		userEmailAddr = userEmail
 	}
@@ -293,7 +292,7 @@ func handleOAuthCallback(r *fastglue.Request) error {
 		// Parse existing config
 		var existingConfig imodels.Config
 		if err := json.Unmarshal(existingInbox.Config, &existingConfig); err != nil {
-			app.lo.Error("Failed to unmarshal existing config", "error", err)
+			app.lo.Error("Failed to unmarshal existing config", "category", dbutil.ErrorCategory(err))
 			return r.Redirect("/admin/inboxes?error=config_parse_failed", fasthttp.StatusFound, nil, "")
 		}
 
@@ -313,19 +312,19 @@ func handleOAuthCallback(r *fastglue.Request) error {
 		// Marshal updated config
 		configJSON, err := json.Marshal(existingConfig)
 		if err != nil {
-			app.lo.Error("Failed to marshal updated config", "error", err)
+			app.lo.Error("Failed to marshal updated config", "category", dbutil.ErrorCategory(err))
 			return r.Redirect("/admin/inboxes?error=config_update_failed", fasthttp.StatusFound, nil, "")
 		}
 
 		// Update inbox config directly (bypasses preservation logic that could corrupt OAuth tokens)
 		if err := app.inbox.UpdateConfig(existingInbox.ID, json.RawMessage(configJSON)); err != nil {
-			app.lo.Error("Failed to update inbox config", "error", err)
+			app.lo.Error("Failed to update inbox config", "category", dbutil.ErrorCategory(err))
 			return r.Redirect("/admin/inboxes?error=inbox_update_failed", fasthttp.StatusFound, nil, "")
 		}
 
 		// Reload inbox to apply new tokens.
 		if err := reloadInbox(app, existingInbox.ID); err != nil {
-			app.lo.Error("error reloading inbox", "id", existingInbox.ID, "error", err)
+			app.lo.Error("error reloading inbox", "id", existingInbox.ID, "category", dbutil.ErrorCategory(err))
 		}
 
 		return r.Redirect("/admin/inboxes?success=oauth_reconnected", fasthttp.StatusFound, nil, "")
@@ -357,7 +356,7 @@ func handleOAuthCallback(r *fastglue.Request) error {
 
 	configJSON, err := json.Marshal(config)
 	if err != nil {
-		app.lo.Error("Failed to marshal inbox config", "error", err)
+		app.lo.Error("Failed to marshal inbox config", "category", dbutil.ErrorCategory(err))
 		return r.Redirect("/admin/inboxes?error=config_creation_failed", fasthttp.StatusFound, nil, "")
 	}
 
@@ -386,13 +385,13 @@ func handleOAuthCallback(r *fastglue.Request) error {
 
 	createdInbox, err := app.inbox.Create(newInbox)
 	if err != nil {
-		app.lo.Error("Failed to create inbox", "error", err)
+		app.lo.Error("Failed to create inbox", "category", dbutil.ErrorCategory(err))
 		return r.Redirect("/admin/inboxes?error=inbox_creation_failed", fasthttp.StatusFound, nil, "")
 	}
 
 	// Reload inbox to start the new inbox.
 	if err := reloadInbox(app, createdInbox.ID); err != nil {
-		app.lo.Error("error reloading inbox", "id", createdInbox.ID, "error", err)
+		app.lo.Error("error reloading inbox", "id", createdInbox.ID, "category", dbutil.ErrorCategory(err))
 	}
 
 	return r.Redirect("/admin/inboxes?success=oauth_connected", fasthttp.StatusFound, nil, "")

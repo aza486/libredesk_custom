@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/abhinavxd/libredesk/internal/conversation/models"
+	"github.com/abhinavxd/libredesk/internal/dbutil"
 	imodels "github.com/abhinavxd/libredesk/internal/inbox/models"
 	"github.com/abhinavxd/libredesk/internal/stringutil"
 	"github.com/knadh/smtppool"
@@ -32,6 +33,12 @@ const (
 func NewSmtpPool(configs []imodels.SMTPConfig, oauth *imodels.OAuthConfig) ([]*smtppool.Pool, error) {
 	pools := make([]*smtppool.Pool, 0, len(configs))
 
+	// Validate the full set before allocating any pools.
+	for _, cfg := range configs {
+		if err := validateSMTPAuth(cfg, oauth); err != nil {
+			return nil, err
+		}
+	}
 	for _, cfg := range configs {
 		var auth smtp.Auth
 
@@ -96,7 +103,7 @@ func NewSmtpPool(configs []imodels.SMTPConfig, oauth *imodels.OAuthConfig) ([]*s
 			TLSConfig:         cfg.TLSConfig,
 		})
 		if err != nil {
-			return nil, err
+			return nil, SafeTransportError(err)
 		}
 		pools = append(pools, pool)
 	}
@@ -125,7 +132,7 @@ func (e *Email) Send(m models.OutboundMessage) error {
 			newPools, err := NewSmtpPool(e.smtpCfg, oauthConfig)
 			if err != nil {
 				e.smtpPoolsMu.Unlock()
-				e.lo.Error("failed to recreate smtp pools after token refresh", "inbox_id", e.Identifier(), "error", err)
+				e.lo.Error("failed to recreate smtp pools after token refresh", "inbox_id", e.Identifier(), "category", dbutil.ErrorCategory(err))
 				return fmt.Errorf("failed to recreate SMTP pools: %w", err)
 			}
 			e.smtpPools = newPools
@@ -162,14 +169,14 @@ func (e *Email) Send(m models.OutboundMessage) error {
 	// Set libredesk loop prevention header to from address.
 	emailAddress, err := stringutil.ExtractEmail(m.From)
 	if err != nil {
-		e.lo.Error("failed to extract email address from the 'from' header", "error", err)
+		e.lo.Error("failed to extract email address from the 'from' header", "category", dbutil.ErrorCategory(err))
 		return fmt.Errorf("failed to extract email address from 'From' header: %w", err)
 	}
 	email.Headers.Set(headerLibredeskLoopPrevention, emailAddress)
 
 	if rt := resolveReplyTo(m.ReplyTo, e.replyTo, emailAddress, m.ConversationUUID, e.enablePlusAddressing); rt != "" {
 		email.Headers.Set("Reply-To", rt)
-		e.lo.Debug("reply-to header set", "reply_to", rt)
+		e.lo.Debug("reply-to header set")
 	}
 
 	// Attach SMTP level headers
@@ -180,13 +187,13 @@ func (e *Email) Send(m models.OutboundMessage) error {
 	// Set In-Reply-To header
 	if m.InReplyTo != "" {
 		email.Headers.Set(headerInReplyTo, "<"+m.InReplyTo+">")
-		e.lo.Debug("in-reply-to header set", "message_id", m.InReplyTo)
+		e.lo.Debug("in-reply-to header set")
 	}
 
 	// Set message id header
 	if m.SourceID != "" {
 		email.Headers.Set(headerMessageID, fmt.Sprintf("<%s>", m.SourceID))
-		e.lo.Debug("message-id header set", "message_id", m.SourceID)
+		e.lo.Debug("message-id header set")
 	}
 
 	// Set references header
@@ -196,7 +203,7 @@ func (e *Email) Send(m models.OutboundMessage) error {
 	}
 	email.Headers.Set(headerReferences, references)
 
-	e.lo.Debug("references header set", "references", references)
+	e.lo.Debug("references header set")
 
 	// Set conversation uuid header
 	if m.ConversationUUID != "" {
@@ -231,7 +238,7 @@ func (e *Email) Send(m models.OutboundMessage) error {
 	} else {
 		server = e.smtpPools[0]
 	}
-	return server.Send(email)
+	return SafeTransportError(server.Send(email))
 }
 
 // buildPlusAddress creates a plus-addressed email for conversation matching.
