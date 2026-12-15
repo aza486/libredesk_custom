@@ -16,8 +16,6 @@ import re
 ROOT = Path(__file__).resolve().parents[2]
 MODULE = "github.com/abhinavxd/libredesk"
 KNOWN_SKIPS = {
-    (MODULE + "/cmd", "TestValidateAgentRequestEmptyRolesSlice"):
-        "Existing application defect: empty role slice validation; separate fix required.",
     (MODULE + "/internal/conversation", "TestServiceWorkflowRegistryQueryMatchesLocalExport"):
         "Optional private export comparison; required integration uses tracked SQL fixture.",
 }

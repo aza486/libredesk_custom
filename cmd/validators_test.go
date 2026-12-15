@@ -58,6 +58,7 @@ func TestValidateAgentRequest(t *testing.T) {
 		{"malformed email", agentReq{Email: "not-an-email", FirstName: "Ada", Roles: []string{"Agent"}}, true},
 		{"email with display name", agentReq{Email: "Ada <ada@example.com>", FirstName: "Ada", Roles: []string{"Agent"}}, true},
 		{"nil roles", agentReq{Email: "agent@example.com", FirstName: "Ada"}, true},
+		{"multiple roles", agentReq{Email: "agent@example.com", FirstName: "Ada", Roles: []string{"Agent", "Admin"}}, false},
 		{"empty first name", agentReq{Email: "agent@example.com", Roles: []string{"Agent"}}, true},
 		{"whitespace first name", agentReq{Email: "agent@example.com", FirstName: "  ", Roles: []string{"Agent"}}, true},
 		{"unknown availability status", agentReq{Email: "agent@example.com", FirstName: "Ada", Roles: []string{"Agent"}, AvailabilityStatus: "vacation"}, true},
@@ -86,11 +87,21 @@ func TestValidateAgentRequestNormalizesFields(t *testing.T) {
 }
 
 func TestValidateAgentRequestEmptyRolesSlice(t *testing.T) {
-	t.Skip("validateAgentRequest checks Roles == nil, so a JSON body with \"roles\": [] passes and creates an agent with no roles")
-
 	app := newValidatorTestApp(t)
 	req := agentReq{Email: "agent@example.com", FirstName: "Ada", Roles: []string{}}
 	assertValidation(t, validateAgentRequest(app, &req), true)
+}
+
+func TestValidateAgentRequestRolesJSON(t *testing.T) {
+	for _, roles := range []string{"", `,"roles":null`, `,"roles":[]`, `,"roles":["Agent"]`, `,"roles":["Agent","Admin"]`} {
+		t.Run(roles, func(t *testing.T) {
+			var req agentReq
+			if err := json.Unmarshal([]byte(`{"email":"synthetic@example.test","first_name":"Synthetic"`+roles+`}`), &req); err != nil {
+				t.Fatal(err)
+			}
+			assertValidation(t, validateAgentRequest(newValidatorTestApp(t), &req), len(req.Roles) == 0)
+		})
+	}
 }
 
 func TestValidateWebhook(t *testing.T) {

@@ -114,8 +114,8 @@ func (m *Manager) prepareToolAuth(raw, existing types.JSONText) (types.JSONText,
 	if len(raw) == 0 {
 		return emptyToolAuth, nil
 	}
-	var auth models.ToolAuth
-	if err := json.Unmarshal(raw, &auth); err != nil {
+	auth, err := parseToolAuth(raw)
+	if err != nil {
 		return raw, envelope.NewError(envelope.InputError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	existingHeaders := toolAuthHeaders(existing)
@@ -139,6 +139,9 @@ func (m *Manager) prepareToolAuth(raw, existing types.JSONText) (types.JSONText,
 			// crypto.Encrypt would store this user-supplied value as-is and Decrypt would then fail at call time.
 			return raw, envelope.NewError(envelope.InputError, m.i18n.T("admin.ai.reservedSecretPrefix"), nil)
 		default:
+			if strings.TrimSpace(h.Value) == "" || !validToolHeaderValue(h.Value) {
+				return raw, envelope.NewError(envelope.InputError, m.i18n.T("admin.ai.tool.headerSecretMissing"), nil)
+			}
 			enc, err := crypto.Encrypt(h.Value, m.encryptionKey)
 			if err != nil {
 				m.lo.Error("error encrypting tool auth", "error", err)

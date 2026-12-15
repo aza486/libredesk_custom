@@ -91,6 +91,17 @@ func (u *Manager) GetAgentsCompact() ([]models.UserCompact, error) {
 
 // CreateAgent creates a new agent user.
 func (u *Manager) CreateAgent(firstName, lastName, email string, roles []string) (models.User, error) {
+	if len(roles) == 0 {
+		return models.User{}, envelope.NewError(envelope.InputError, u.i18n.T("validation.invalidRole"), nil)
+	}
+	tx, err := u.db.Beginx()
+	if err != nil {
+		return models.User{}, envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
+	}
+	defer tx.Rollback()
+	if err := u.validateAgentRoles(tx, roles); err != nil {
+		return models.User{}, err
+	}
 	password, err := u.generatePassword()
 	if err != nil {
 		u.lo.Error("error generating password", "error", err)
@@ -100,15 +111,17 @@ func (u *Manager) CreateAgent(firstName, lastName, email string, roles []string)
 	var id = 0
 	avatarURL := null.String{}
 	email = strings.TrimSpace(strings.ToLower(email))
-	if err := u.q.InsertAgent.QueryRow(email, firstName, lastName, password, avatarURL, pq.Array(roles)).Scan(&id); err != nil {
+	if err := tx.Stmtx(u.q.InsertAgent).QueryRow(email, firstName, lastName, password, avatarURL, pq.Array(roles)).Scan(&id); err != nil {
 		if dbutil.IsUniqueViolationError(err) {
 			return models.User{}, envelope.NewError(envelope.GeneralError, u.i18n.T("user.sameEmailAlreadyExists"), nil)
 		}
-		// The insert joins the named roles, so an unknown role yields no row.
 		if errors.Is(err, sql.ErrNoRows) {
 			return models.User{}, envelope.NewError(envelope.InputError, u.i18n.T("validation.invalidRole"), nil)
 		}
 		u.lo.Error("error creating user", "error", err)
+		return models.User{}, envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
+	}
+	if err := tx.Commit(); err != nil {
 		return models.User{}, envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return u.Get(id, "", []string{models.UserTypeAgent})
@@ -116,9 +129,19 @@ func (u *Manager) CreateAgent(firstName, lastName, email string, roles []string)
 
 // UpdateAgent updates an agent with individual field parameters
 func (u *Manager) UpdateAgent(id int, firstName, lastName, email string, roles []string, enabled bool, availabilityStatus, newPassword string) error {
+	if len(roles) == 0 {
+		return envelope.NewError(envelope.InputError, u.i18n.T("validation.invalidRole"), nil)
+	}
+	tx, err := u.db.Beginx()
+	if err != nil {
+		return envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
+	}
+	defer tx.Rollback()
+	if err := u.validateAgentRoles(tx, roles); err != nil {
+		return err
+	}
 	var (
 		hashedPassword any
-		err            error
 	)
 
 	// Set password?
@@ -141,7 +164,7 @@ func (u *Manager) UpdateAgent(id int, firstName, lastName, email string, roles [
 		availability = null.StringFrom(availabilityStatus)
 	}
 
-	if _, err := u.q.UpdateAgent.Exec(id, firstName, lastName, email, pq.Array(roles), null.String{}, hashedPassword, enabled, availability); err != nil {
+	if _, err := tx.Stmtx(u.q.UpdateAgent).Exec(id, firstName, lastName, email, pq.Array(roles), null.String{}, hashedPassword, enabled, availability); err != nil {
 		if dbutil.IsUniqueViolationError(err) {
 			return envelope.NewError(envelope.GeneralError, u.i18n.T("user.sameEmailAlreadyExists"), nil)
 		}
@@ -149,6 +172,9 @@ func (u *Manager) UpdateAgent(id int, firstName, lastName, email string, roles [
 			return ownerErr
 		}
 		u.lo.Error("error updating user", "error", err)
+		return envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
+	}
+	if err := tx.Commit(); err != nil {
 		return envelope.NewError(envelope.GeneralError, u.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return nil

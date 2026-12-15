@@ -177,7 +177,7 @@ func (t *httpTool) Parameters() types.JSONText {
 
 func (t *httpTool) Execute(ctx context.Context, args string) (string, error) {
 	if t.tool.RequiresVerification && !t.tctx.verified() {
-		t.lo.Debug("custom tool blocked, contact not verified", "tool", t.tool.Name)
+		t.lo.Debug("custom tool blocked, contact not verified", "component", "custom_tool")
 		return "The contact is not verified. Call send_email_verification first, then ask them for the code and call check_email_verification before retrying this tool.", nil
 	}
 
@@ -185,19 +185,23 @@ func (t *httpTool) Execute(ctx context.Context, args string) (string, error) {
 	if method == "" {
 		method = http.MethodPost
 	}
+	if !allowedToolMethods[method] {
+		return t.fail(&providerFailure{category: providerInvalidConfiguration})
+	}
 
 	// GET carries no body, so the model's arguments go on the query string; other methods send them as
 	// the JSON body.
 	url := t.tool.URL
+	parsed, err := neturl.Parse(url)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return t.fail(&providerFailure{category: providerInvalidConfiguration})
+	}
 	var bodyReader io.Reader
 	if method == http.MethodGet {
-		u, perr := neturl.Parse(url)
-		if perr != nil {
-			return "", fmt.Errorf("invalid tool URL: %w", perr)
-		}
+		u := parsed
 		q, err := argsToQuery(args, u.Query())
 		if err != nil {
-			return "", err
+			return t.fail(&providerFailure{category: providerInvalidRequest})
 		}
 		if q != "" {
 			if u.RawQuery != "" {
@@ -213,29 +217,27 @@ func (t *httpTool) Execute(ctx context.Context, args string) (string, error) {
 
 	req, err := http.NewRequestWithContext(ctx, method, url, bodyReader)
 	if err != nil {
-		return "", err
+		return t.fail(&providerFailure{category: providerInvalidRequest})
 	}
 	if bodyReader != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 
-	if len(t.tool.Auth) > 0 {
-		var auth models.ToolAuth
-		if err := json.Unmarshal(t.tool.Auth, &auth); err == nil {
-			for _, h := range auth.Headers {
-				if h.Key == "" {
-					continue
-				}
-				value, derr := crypto.Decrypt(h.Value, t.encryptionKey)
-				if derr != nil {
-					// A failed decrypt means a corrupted or re-keyed secret; sending the raw stored value
-					// would leak ciphertext and fail auth confusingly. Skip this header and let the call 401.
-					t.lo.Error("could not decrypt custom tool auth secret; sending request without it", "tool", t.tool.Name, "header", h.Key, "error", derr)
-					continue
-				}
-				req.Header.Set(h.Key, value)
-			}
+	auth, err := parseToolAuth(t.tool.Auth)
+	if err != nil {
+		return t.fail(&providerFailure{category: providerInvalidConfiguration})
+	}
+	for _, h := range auth.Headers {
+		// Stored tool credentials are encrypted by prepareToolAuth. In particular,
+		// a blank, masked or legacy plaintext value is not proof of usable auth.
+		if !crypto.IsEncrypted(h.Value) {
+			return t.fail(&providerFailure{category: providerInvalidConfiguration})
 		}
+		value, err := crypto.Decrypt(h.Value, t.encryptionKey)
+		if err != nil || strings.TrimSpace(value) == "" || !validToolHeaderValue(value) {
+			return t.fail(&providerFailure{category: providerInvalidConfiguration})
+		}
+		req.Header.Set(h.Key, value)
 	}
 
 	// Inject the contact's identity so tools (e.g. a CRM lookup) know who this is. Server-side
@@ -263,20 +265,57 @@ func (t *httpTool) Execute(ctx context.Context, args string) (string, error) {
 
 	resp, err := t.client.Do(req)
 	if err != nil {
-		t.lo.Error("error calling custom tool", "tool", t.tool.Name, "error", err)
-		return "", err
+		return t.fail(transportProviderFailure(err, false))
 	}
 	defer resp.Body.Close()
 
-	out, _ := io.ReadAll(io.LimitReader(resp.Body, maxToolResponseBytes))
+	// Error bodies are untrusted technical failures, never successful tool data
+	// for the next model turn. Do not read or retain them.
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		category := providerInvalidResponse
+		switch {
+		case resp.StatusCode == http.StatusUnauthorized:
+			category = providerAuthentication
+		case resp.StatusCode == http.StatusForbidden:
+			category = providerPermission
+		case resp.StatusCode == http.StatusTooManyRequests:
+			category = providerRateLimit
+		case resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode == http.StatusGatewayTimeout:
+			category = providerTimeout
+		case resp.StatusCode >= 500 && resp.StatusCode <= 599:
+			category = providerUnavailable
+		case resp.StatusCode >= 400 && resp.StatusCode <= 499:
+			category = providerInvalidRequest
+		}
+		return t.fail(&providerFailure{category: category, status: resp.StatusCode})
+	}
+	out, err := io.ReadAll(io.LimitReader(resp.Body, maxToolResponseBytes))
+	if err != nil {
+		failure := transportProviderFailure(err, false)
+		if failure.category == providerConnection {
+			failure.category = providerInvalidResponse
+		}
+		return t.fail(failure)
+	}
 	body := string(out)
 	if len(body) > maxToolResultChars {
 		body = trimToRuneBoundary(body, maxToolResultChars) + "\n[tool response truncated]"
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Sprintf("tool returned status %d: %s", resp.StatusCode, body), nil
-	}
 	return body, nil
+}
+
+// Reuse the provider's safe error representation without retaining any cause.
+// Tool failures have their own component label, never a URL, tool/header name,
+// argument, body or arbitrary error field. There are deliberately no retries.
+func (t *httpTool) fail(failure *providerFailure) (string, error) {
+	fields := []any{"component", "custom_tool", "category", string(failure.category)}
+	if failure.status >= 100 && failure.status <= 599 {
+		fields = append(fields, "http_status", failure.status)
+	} else {
+		failure.status = 0
+	}
+	t.lo.Error("custom tool request failed", fields...)
+	return "", failure
 }
 
 // buildToolRegistry assembles the tools advertised to the model; earlier registrations win, so custom tools (restricted to allowedToolIDs, empty loads none) can't shadow built-ins.
