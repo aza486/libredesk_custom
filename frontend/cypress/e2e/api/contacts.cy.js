@@ -241,7 +241,7 @@ describe('API: contacts', () => {
     })
   })
 
-  // Historical regression: A note on a missing contact hits the foreign key and comes back as a 500 GeneralException.
+  // Access denial deliberately does not distinguish missing from inaccessible contacts.
   it('rejects a note on a contact that does not exist', () => {
     cy.api(
       'POST',
@@ -251,8 +251,8 @@ describe('API: contacts', () => {
         failOnStatusCode: false
       }
     ).then(({ status, body }) => {
-      expect(status).to.eq(404)
-      expect(body.error_type).to.eq('NotFoundException')
+      expect(status).to.eq(403)
+      expect(body.error_type).to.eq('PermissionException')
     })
   })
 

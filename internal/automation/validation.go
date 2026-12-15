@@ -33,11 +33,13 @@ func validateRuleRecord(record models.RuleRecord) error {
 		if !validLogicalOperator(rule.GroupOperator) || len(rule.Groups) == 0 || len(rule.Groups) > 2 || len(rule.Actions) == 0 {
 			return invalid()
 		}
+		hasCondition := false
 		for _, group := range rule.Groups {
-			if !validLogicalOperator(group.LogicalOp) || len(group.Rules) == 0 {
+			if !validLogicalOperator(group.LogicalOp) {
 				return invalid()
 			}
 			for _, detail := range group.Rules {
+				hasCondition = true
 				if !slices.Contains([]string{models.RuleOperatorContains, models.RuleOperatorNotContains, models.RuleOperatorEquals, models.RuleOperatorNotEqual, models.RuleOperatorSet, models.RuleOperatorNotSet, models.RuleOperatorGreaterThan, models.RuleOperatorLessThan, models.RuleOperatorStartsWith}, detail.Operator) {
 					return invalid()
 				}
@@ -55,9 +57,19 @@ func validateRuleRecord(record models.RuleRecord) error {
 				}
 			}
 		}
+		if !hasCondition {
+			return invalid()
+		}
 		for _, action := range rule.Actions {
 			if action.Type != models.ActionSendCSAT && action.Type != models.ActionNotify && len(action.Value) == 0 {
 				return invalid()
+			}
+			if action.Type != models.ActionSendCSAT && action.Type != models.ActionNotify {
+				for _, value := range action.Value {
+					if strings.TrimSpace(value) == "" {
+						return invalid()
+					}
+				}
 			}
 			if action.Type == models.ActionTriggerWebhook && len(action.Value) < 2 {
 				return invalid()

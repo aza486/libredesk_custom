@@ -2,9 +2,15 @@ package automation
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 
+	"github.com/abhinavxd/libredesk/internal/automation/models"
+	cmodels "github.com/abhinavxd/libredesk/internal/conversation/models"
+	"github.com/abhinavxd/libredesk/internal/envelope"
 	"github.com/abhinavxd/libredesk/internal/testutil"
+	"github.com/stretchr/testify/mock"
+	"github.com/volatiletech/null/v9"
 	"github.com/zerodha/logf"
 )
 
@@ -67,8 +73,10 @@ func TestSecurityPostgresAutomationWrites(t *testing.T) {
 		t.Fatal("disabled state not persisted")
 	}
 	before = count()
-	if _, err := e.UpdateRule(98765432, validSecurityRule()); err == nil {
+	if _, err := e.UpdateRule(98765432, uiCompatibleSecurityRule()); err == nil {
 		t.Fatal("missing update accepted")
+	} else if apiErr, ok := err.(envelope.Error); !ok || apiErr.Code != 404 {
+		t.Fatal("missing update did not return 404")
 	}
 	if count() != before {
 		t.Fatal("update created a rule")
@@ -109,6 +117,70 @@ func TestSecurityPostgresAutomationWrites(t *testing.T) {
 	e.ReloadRules()
 	if len(e.rules) != 0 {
 		t.Fatal("invalid stored rule entered execution cache")
+	}
+
+	// A regular two-group UI definition survives persistence, reload and update.
+	ui := uiCompatibleSecurityRule()
+	persisted, err := e.CreateRule(ui)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertDefinition := func(record models.RuleRecord) {
+		t.Helper()
+		var want, got any
+		if json.Unmarshal(ui.Rules, &want) != nil || json.Unmarshal(record.Rules, &got) != nil || !reflect.DeepEqual(want, got) {
+			t.Fatal("stored UI conditions/actions changed")
+		}
+		if record.Enabled || record.Name != ui.Name || record.Description != ui.Description || record.Type != ui.Type {
+			t.Fatal("stored UI metadata or explicit disabled state changed")
+		}
+	}
+	assertDefinition(persisted)
+	e.ReloadRules()
+	if len(e.rules) != 0 {
+		t.Fatal("disabled UI rule entered cache")
+	}
+	stored, err := e.GetRule(persisted.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertDefinition(stored)
+	ui.Name = "Synthetic renamed UI rule"
+	updated, err := e.UpdateRule(persisted.ID, ui)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertDefinition(updated)
+	e.ReloadRules()
+	stored, err = e.GetRule(persisted.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertDefinition(stored)
+	if stored.Name != ui.Name || len(e.rules) != 0 {
+		t.Fatal("UI update/reload contract changed")
+	}
+	if _, err = e.ToggleRule(persisted.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.ReloadRules()
+	if len(e.rules) != 1 {
+		t.Fatal("valid stored UI rule not cached, or invalid legacy rule cached")
+	}
+	var definition []models.Rule
+	if json.Unmarshal(ui.Rules, &definition) != nil || !reflect.DeepEqual(e.rules[0].Groups, definition[0].Groups) || !reflect.DeepEqual(e.rules[0].Actions, definition[0].Actions) {
+		t.Fatal("cache changed conditions/actions")
+	}
+	store := new(mockConversationStore)
+	store.On("ApplyAction", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	e.SetConversationStore(store)
+	e.evalConversationRules(e.rules, cmodels.Conversation{ID: 1, UUID: "synthetic-ui", Subject: null.StringFrom("SYNTHETIC_SUBJECT")}, nil)
+	if store.callCount != 1 || store.appliedActions[0].Type != models.ActionSendPrivateNote {
+		t.Fatal("reloaded UI rule did not execute")
+	}
+	legacySaved, err := e.GetRule(legacyID)
+	if err != nil || !legacySaved.Enabled || legacySaved.Type != legacy.Type {
+		t.Fatal("invalid legacy definition was automatically changed")
 	}
 
 }

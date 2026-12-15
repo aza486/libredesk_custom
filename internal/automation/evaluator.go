@@ -56,6 +56,10 @@ func (e *Engine) evalConversationRules(rules []models.Rule, conversation cmodels
 // evaluateFinalResult computes the final result of multiple group evaluations
 // based on the specified logical operator (AND/OR).
 func evaluateFinalResult(results []bool, operator string) bool {
+	// Skipped empty groups must never turn an empty AND into a match.
+	if len(results) == 0 {
+		return false
+	}
 	if operator == models.OperatorAnd {
 		for _, result := range results {
 			if !result {

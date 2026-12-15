@@ -1,4 +1,4 @@
-// The steps run in order and share the record created by the first one.
+// Edit/reload/delete cases create their own real API fixtures; UI creation remains tested.
 
 const stamp = Date.now()
 const ruleName = `Cypress Rule ${stamp}`
@@ -23,12 +23,77 @@ const openRule = (id) => {
   cy.get('input[name="name"]').should('not.have.value', '')
 }
 
+const assertSavedRule = () => {
+  cy.get('input[name="name"]').should('have.value', ruleName)
+  cy.get('input[name="description"]').should('have.value', ruleDescription)
+  cy.get('select[name="type"]').should('have.value', 'new_conversation')
+
+  conditionRows().should('have.length', 1)
+  conditionRows().eq(0).find('button[role="combobox"]').eq(0).should('contain.text', 'Subject')
+  conditionRows().eq(0).find('button[role="combobox"]').eq(1).should('contain.text', 'equals')
+  conditionRows().eq(0).find('input[type="text"]').should('have.value', conditionValue)
+
+  actionRows().should('have.length', 1)
+  actionRows().eq(0).find('button[role="combobox"]').should('contain.text', 'Add private note')
+  cy.get('.tiptap.ProseMirror').should('contain.text', noteBody)
+}
+
 describe('Automation form', () => {
   let ruleId
 
+  const prepareRule = (name = ruleName) => {
+    return cy
+      .api(
+        'POST',
+        '/api/v1/automations/rules',
+        {
+          name,
+          description: ruleDescription,
+          type: 'new_conversation',
+          enabled: false,
+          events: [],
+          rules: [
+            {
+              groups: [
+                {
+                  rules: [
+                    {
+                      field: 'subject',
+                      field_type: 'conversation',
+                      operator: 'equals',
+                      value: conditionValue
+                    }
+                  ],
+                  logical_op: 'OR'
+                },
+                { rules: [], logical_op: 'OR' }
+              ],
+              actions: [{ type: 'send_private_note', value: [noteBody] }],
+              group_operator: 'OR'
+            }
+          ]
+        },
+        { failOnStatusCode: false, log: false }
+      )
+      .then(({ status, body }) => {
+        expect(status, 'synthetic rule fixture HTTP status').to.eq(200)
+        expect(body.data.id, 'synthetic rule fixture ID').to.be.a('number')
+        ruleId = body.data.id
+      })
+  }
+
   beforeEach(() => {
+    ruleId = undefined
     cy.viewport(1280, 900)
     cy.login()
+  })
+
+  afterEach(() => {
+    if (ruleId !== undefined) {
+      cy.api('DELETE', `/api/v1/automations/rules/${ruleId}`, null, { log: false })
+        .its('status')
+        .should('eq', 200)
+    }
   })
 
   it('creates a rule with a condition and an action', () => {
@@ -55,37 +120,31 @@ describe('Automation form', () => {
 
     cy.get('button[type="submit"]').click()
     cy.wait('@createRule').then(({ response }) => {
-      expect(response.statusCode).to.eq(200)
+      expect(response, 'UI create response').to.exist
+      expect(response.statusCode, 'UI create HTTP status').to.eq(200)
+      expect(response.body.data.id, 'UI-created rule ID').to.be.a('number')
       ruleId = response.body.data.id
     })
 
     cy.location('pathname').should('eq', listPath)
     cy.contains(ruleName).should('exist')
+    cy.then(() => openRule(ruleId))
+    assertSavedRule()
   })
 
   it('loads the saved condition and action back into the edit form', () => {
-    expect(ruleId, 'rule from the create step').to.be.a('number')
+    prepareRule()
 
-    openRule(ruleId)
+    cy.then(() => openRule(ruleId))
 
-    cy.get('input[name="name"]').should('have.value', ruleName)
-    cy.get('input[name="description"]').should('have.value', ruleDescription)
-    cy.get('select[name="type"]').should('have.value', 'new_conversation')
-
-    conditionRows().should('have.length', 1)
-    conditionRows().eq(0).find('button[role="combobox"]').eq(0).should('contain.text', 'Subject')
-    conditionRows().eq(0).find('button[role="combobox"]').eq(1).should('contain.text', 'equals')
-    conditionRows().eq(0).find('input[type="text"]').should('have.value', conditionValue)
-
-    actionRows().should('have.length', 1)
-    actionRows().eq(0).find('button[role="combobox"]').should('contain.text', 'Add private note')
-    cy.get('.tiptap.ProseMirror').should('contain.text', noteBody)
+    assertSavedRule()
   })
 
   it('adds and removes a condition row without submitting the form', () => {
-    cy.intercept('PUT', `**/api/v1/automations/rules/${ruleId}`).as('updateRule')
+    prepareRule()
+    cy.then(() => cy.intercept('PUT', `**/api/v1/automations/rules/${ruleId}`).as('updateRule'))
 
-    openRule(ruleId)
+    cy.then(() => openRule(ruleId))
     conditionRows().should('have.length', 1)
 
     cy.contains('button', 'Add condition').first().click()
@@ -96,19 +155,20 @@ describe('Automation form', () => {
 
     conditionRows().should('have.length', 1)
     conditionRows().eq(0).find('input[type="text"]').should('have.value', conditionValue)
-    cy.location('pathname').should('eq', `${listPath}/${ruleId}/edit`)
+    cy.then(() => cy.location('pathname').should('eq', `${listPath}/${ruleId}/edit`))
   })
 
   it('persists a changed name', () => {
-    cy.intercept('PUT', `**/api/v1/automations/rules/${ruleId}`).as('updateRule')
+    prepareRule()
+    cy.then(() => cy.intercept('PUT', `**/api/v1/automations/rules/${ruleId}`).as('updateRule'))
 
-    openRule(ruleId)
+    cy.then(() => openRule(ruleId))
     cy.get('input[name="name"]').should('have.value', ruleName).clear()
     cy.get('input[name="name"]').type(renamedRule)
     cy.get('button[type="submit"]').click()
     cy.wait('@updateRule').its('response.statusCode').should('eq', 200)
 
-    openRule(ruleId)
+    cy.then(() => openRule(ruleId))
     cy.get('input[name="name"]').should('have.value', renamedRule)
     conditionRows().eq(0).find('input[type="text"]').should('have.value', conditionValue)
   })
@@ -140,7 +200,8 @@ describe('Automation form', () => {
   })
 
   it('deletes the rule', () => {
-    cy.intercept('DELETE', `**/api/v1/automations/rules/${ruleId}`).as('deleteRule')
+    prepareRule(renamedRule)
+    cy.then(() => cy.intercept('DELETE', `**/api/v1/automations/rules/${ruleId}`).as('deleteRule'))
 
     cy.visit(listPath)
     cy.contains('div.box', renamedRule).find('button[aria-haspopup="menu"]').click()
