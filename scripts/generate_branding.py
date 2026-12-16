@@ -29,7 +29,7 @@ ICO_TARGETS = ("frontend/public/favicon.ico", "static/public/favicon.ico")
 ICON_SIZES = (16, 32, 48, 64, 128, 256)
 
 
-def checked_svg(data, geometry="0 0 509.36 346.57"):
+def checked_svg(data, geometry="0 0 648.64 441.96"):
     if b"<!" in data:
         raise ValueError("SVG declarations/entities/comments are not allowed")
     root = ET.fromstring(data)
@@ -140,7 +140,7 @@ def main():
         if target.is_symlink() or target.parent.resolve() != target.parent or (target.exists() and not target.is_file()):
             parser.error("Refusing unsafe asset target")
     outputs = render_all(checked_svg(SOURCE.read_bytes()), ico_targets=False)
-    outputs.update(render_all(checked_svg(FAVICON_SOURCE.read_bytes(), "0 0 482.51 387.76"), png_targets=False))
+    outputs.update(render_all(checked_svg(FAVICON_SOURCE.read_bytes(), "0 0 648.64 441.96"), png_targets=False))
     failures = []
     for name, data in outputs.items():
         target = ROOT / name
