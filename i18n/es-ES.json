@@ -1017,5 +1017,11 @@
   "inbox.personalAnswered": "Respondidos",
   "inbox.personalSpam": "Spam",
   "conversation.personalInboxOwnerOnly": "Solo el propietario puede abrir este buzón personal.",
-  "conversation.personalOwnerVisibilityProtected": "No se puede quitar al propietario de un buzón personal de la lista de visibilidad."
+  "conversation.personalOwnerVisibilityProtected": "No se puede quitar al propietario de un buzón personal de la lista de visibilidad.",
+  "admin.ai.modelPlaceholder": "Introduce el ID del modelo",
+  "admin.ai.completionPresetHint": "Selecciona la URL base del proveedor. Introduce el ID del modelo manualmente. Cambiar de proveedor borra el modelo, las credenciales y los parámetros del modelo.",
+  "admin.ai.completionTestHint": "Prueba correctamente la configuración actual antes de guardarla. Se comprueba una respuesta de texto, no las llamadas a herramientas.",
+  "admin.ai.completionTestSuccess": "Respuesta de texto correcta. No se han probado las llamadas a herramientas.",
+  "ai.completionModelNotSet": "No hay ningún modelo de generación de texto configurado. Introduce un ID de modelo en los ajustes del proveedor de IA.",
+  "ai.invalidCompletionParameters": "El proveedor de IA rechazó la solicitud. Comprueba el ID del modelo, los parámetros y la compatibilidad de las herramientas con Chat Completions."
 }

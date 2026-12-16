@@ -1083,5 +1083,11 @@
   "inbox.personalAnswered": "已回复",
   "inbox.personalSpam": "垃圾邮件",
   "conversation.personalInboxOwnerOnly": "只有所有者可以打开此个人邮箱。",
-  "conversation.personalOwnerVisibilityProtected": "不能从可见用户中移除个人邮箱的所有者。"
+  "conversation.personalOwnerVisibilityProtected": "不能从可见用户中移除个人邮箱的所有者。",
+  "admin.ai.modelPlaceholder": "输入模型 ID",
+  "admin.ai.completionPresetHint": "选择提供商的基础 URL。请手动输入模型 ID。切换提供商将清空模型、凭据和模型参数。",
+  "admin.ai.completionTestHint": "保存前请成功测试当前配置。此测试仅检查文本回复，不检查工具调用。",
+  "admin.ai.completionTestSuccess": "文本回复成功。尚未测试工具调用。",
+  "ai.completionModelNotSet": "尚未配置文本生成模型。请在 AI 提供商设置中输入模型 ID。",
+  "ai.invalidCompletionParameters": "AI 提供商拒绝了请求。请检查模型 ID、参数以及工具与 Chat Completions 的兼容性。"
 }

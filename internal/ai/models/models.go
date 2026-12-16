@@ -58,8 +58,8 @@ type ProviderConfig struct {
 	// OpenAI-compatible endpoint so their requests don't get rejected.
 	EmbeddingMaxTokens int    `json:"embedding_max_tokens"`
 	Instructions       string `json:"instructions"`
-	// ReasoningEffort, when set, is sent as-is. Reasoning models (e.g. GPT-5.x) need "none" to use
-	// tools on /chat/completions; leave blank for models that reject the param.
+	// ReasoningEffort, when set, is sent as-is. Parameter and tool compatibility is
+	// determined by the provider; explicit effort is never silently removed.
 	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 	// Vision marks the completion model as accepting image input; when false the harness drops image parts.
 	Vision bool `json:"vision"`

@@ -1014,5 +1014,11 @@
   "inbox.personalAnswered": "Besvaret",
   "inbox.personalSpam": "Spam",
   "conversation.personalInboxOwnerOnly": "Kun ejeren kan åbne denne personlige postkasse.",
-  "conversation.personalOwnerVisibilityProtected": "Ejeren af en personlig postkasse kan ikke fjernes fra synligheden."
+  "conversation.personalOwnerVisibilityProtected": "Ejeren af en personlig postkasse kan ikke fjernes fra synligheden.",
+  "admin.ai.modelPlaceholder": "Indtast model-ID",
+  "admin.ai.completionPresetHint": "Vælger udbyderens basis-URL. Indtast selv model-ID. Når du skifter udbyder, ryddes model, legitimationsoplysninger og modelparametre.",
+  "admin.ai.completionTestHint": "Test den aktuelle konfiguration, før du gemmer. Testen kontrollerer et tekstsvar, ikke værktøjskald.",
+  "admin.ai.completionTestSuccess": "Tekstsvar modtaget. Værktøjskald er ikke blevet testet.",
+  "ai.completionModelNotSet": "Ingen model til tekstgenerering er konfigureret. Indtast et model-ID i AI-udbyderens indstillinger.",
+  "ai.invalidCompletionParameters": "AI-udbyderen afviste anmodningen. Kontrollér model-ID, parametre og værktøjskompatibilitet med Chat Completions."
 }

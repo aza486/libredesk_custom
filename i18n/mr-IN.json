@@ -1034,5 +1034,11 @@
   "inbox.personalAnswered": "उत्तर दिलेले",
   "inbox.personalSpam": "स्पॅम",
   "conversation.personalInboxOwnerOnly": "केवळ मालक हा वैयक्तिक मेलबॉक्स उघडू शकतो.",
-  "conversation.personalOwnerVisibilityProtected": "वैयक्तिक मेलबॉक्सच्या मालकाला पाहण्याची परवानगी असलेल्या वापरकर्त्यांमधून काढता येत नाही."
+  "conversation.personalOwnerVisibilityProtected": "वैयक्तिक मेलबॉक्सच्या मालकाला पाहण्याची परवानगी असलेल्या वापरकर्त्यांमधून काढता येत नाही.",
+  "admin.ai.modelPlaceholder": "मॉडेल आयडी प्रविष्ट करा",
+  "admin.ai.completionPresetHint": "प्रदात्याची मूळ URL निवडते. मॉडेल आयडी स्वतः प्रविष्ट करा. प्रदाता बदलल्यावर मॉडेल, प्रमाणीकरण माहिती आणि मॉडेलचे पॅरामीटर्स साफ होतात.",
+  "admin.ai.completionTestHint": "जतन करण्यापूर्वी सध्याच्या कॉन्फिगरेशनची चाचणी यशस्वी झाली पाहिजे. ही चाचणी मजकूर प्रतिसाद तपासते, टूल कॉलिंग नाही.",
+  "admin.ai.completionTestSuccess": "मजकूर प्रतिसाद यशस्वी झाला. टूल कॉलिंगची चाचणी केलेली नाही.",
+  "ai.completionModelNotSet": "मजकूर निर्मितीसाठी मॉडेल कॉन्फिगर केलेले नाही. AI प्रदात्याच्या सेटिंग्जमध्ये मॉडेल आयडी प्रविष्ट करा.",
+  "ai.invalidCompletionParameters": "AI प्रदात्याने विनंती नाकारली. मॉडेल आयडी, पॅरामीटर्स आणि Chat Completions सोबत साधनांची सुसंगतता तपासा."
 }

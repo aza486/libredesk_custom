@@ -16,9 +16,8 @@ import (
 )
 
 const (
-	defaultOpenAIBaseURL   = "https://api.openai.com/v1"
-	defaultCompletionModel = "gpt-5.4-mini"
-	defaultEmbeddingModel  = "text-embedding-3-small"
+	defaultOpenAIBaseURL  = "https://api.openai.com/v1"
+	defaultEmbeddingModel = "text-embedding-3-small"
 
 	// Transient provider failures (429, 5xx, network errors) are retried with exponential backoff.
 	maxRequestRetries = 2
@@ -107,14 +106,14 @@ func (o *OpenAIClient) SendPrompt(ctx context.Context, payload models.PromptPayl
 
 // SendChatCompletion posts a chat completion, optionally advertising tools.
 func (o *OpenAIClient) SendChatCompletion(ctx context.Context, payload models.ChatCompletionPayload) (models.ChatCompletionResult, error) {
+	model := strings.TrimSpace(o.cfg.Model)
+	if model == "" {
+		return models.ChatCompletionResult{}, ErrCompletionModelNotSet
+	}
 	if o.cfg.APIKey == "" {
 		return models.ChatCompletionResult{}, ErrApiKeyNotSet
 	}
 
-	model := o.cfg.Model
-	if model == "" {
-		model = defaultCompletionModel
-	}
 	maxTokens := o.cfg.MaxTokens
 	if maxTokens == 0 {
 		maxTokens = 1024
@@ -425,7 +424,7 @@ func adaptUnsupportedParam(body map[string]any, resp []byte) (string, bool) {
 		delete(body, "max_tokens")
 		body["max_completion_tokens"] = v
 		return "max_tokens", true
-	case "temperature", "reasoning_effort":
+	case "temperature":
 		if _, ok := body[parsed.Error.Param]; !ok {
 			return "", false
 		}

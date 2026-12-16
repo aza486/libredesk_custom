@@ -8,10 +8,11 @@ import (
 )
 
 var (
-	ErrInvalidAPIKey       = errors.New("invalid API Key")
-	ErrApiKeyNotSet        = errors.New("api Key not set")
-	ErrRateLimited         = errors.New("rate limited by AI provider")
-	ErrProviderUnavailable = errors.New("AI provider unavailable")
+	ErrInvalidAPIKey         = errors.New("invalid API Key")
+	ErrApiKeyNotSet          = errors.New("api Key not set")
+	ErrCompletionModelNotSet = errors.New("completion provider model is not configured")
+	ErrRateLimited           = errors.New("rate limited by AI provider")
+	ErrProviderUnavailable   = errors.New("AI provider unavailable")
 )
 
 type providerErrorCategory string
@@ -29,6 +30,7 @@ const (
 	providerCanceled             providerErrorCategory = "canceled"
 	providerUnknown              providerErrorCategory = "unknown"
 	providerInvalidConfiguration providerErrorCategory = "invalid_configuration"
+	providerMissingModel         providerErrorCategory = "missing_completion_model"
 )
 
 // providerFailure deliberately never retains an upstream cause, URL, body, header,
@@ -98,6 +100,8 @@ func safeProviderFailure(err error) *providerFailure {
 	switch {
 	case errors.Is(err, ErrApiKeyNotSet):
 		category = providerConfiguration
+	case errors.Is(err, ErrCompletionModelNotSet):
+		category = providerMissingModel
 	case errors.Is(err, ErrInvalidAPIKey):
 		category = providerAuthentication
 	case errors.Is(err, ErrRateLimited):

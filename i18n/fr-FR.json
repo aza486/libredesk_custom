@@ -1084,5 +1084,11 @@
   "inbox.personalAnswered": "Répondu",
   "inbox.personalSpam": "Spam",
   "conversation.personalInboxOwnerOnly": "Seul le propriétaire peut ouvrir cette boîte personnelle.",
-  "conversation.personalOwnerVisibilityProtected": "Le propriétaire d’une boîte personnelle ne peut pas être retiré de la liste de visibilité."
+  "conversation.personalOwnerVisibilityProtected": "Le propriétaire d’une boîte personnelle ne peut pas être retiré de la liste de visibilité.",
+  "admin.ai.modelPlaceholder": "Saisir l’identifiant du modèle",
+  "admin.ai.completionPresetHint": "Sélectionne l’URL de base du fournisseur. Saisissez vous-même l’identifiant du modèle. Changer de fournisseur efface le modèle, les identifiants et les paramètres du modèle.",
+  "admin.ai.completionTestHint": "Testez avec succès la configuration actuelle avant de l’enregistrer. Ce test vérifie une réponse textuelle, pas les appels d’outils.",
+  "admin.ai.completionTestSuccess": "Réponse textuelle obtenue. Les appels d’outils n’ont pas été testés.",
+  "ai.completionModelNotSet": "Aucun modèle de génération de texte n’est configuré. Saisissez un identifiant de modèle dans les paramètres du fournisseur d’IA.",
+  "ai.invalidCompletionParameters": "Le fournisseur d’IA a rejeté la requête. Vérifiez l’identifiant du modèle, les paramètres et la compatibilité des outils avec Chat Completions."
 }

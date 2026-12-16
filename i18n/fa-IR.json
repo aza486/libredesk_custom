@@ -1031,5 +1031,11 @@
   "inbox.personalAnswered": "پاسخ داده شده",
   "inbox.personalSpam": "هرزنامه",
   "conversation.personalInboxOwnerOnly": "فقط مالک می‌تواند این صندوق شخصی را باز کند.",
-  "conversation.personalOwnerVisibilityProtected": "مالک صندوق شخصی را نمی‌توان از فهرست کاربران دارای دسترسی مشاهده حذف کرد."
+  "conversation.personalOwnerVisibilityProtected": "مالک صندوق شخصی را نمی‌توان از فهرست کاربران دارای دسترسی مشاهده حذف کرد.",
+  "admin.ai.modelPlaceholder": "شناسه مدل را وارد کنید",
+  "admin.ai.completionPresetHint": "نشانی پایه ارائه‌دهنده را انتخاب می‌کند. شناسه مدل را خودتان وارد کنید. تغییر ارائه‌دهنده، مدل، اطلاعات احراز هویت و پارامترهای مدل را پاک می‌کند.",
+  "admin.ai.completionTestHint": "پیش از ذخیره، پیکربندی فعلی را با موفقیت آزمایش کنید. این آزمایش پاسخ متنی را بررسی می‌کند، نه فراخوانی ابزارها را.",
+  "admin.ai.completionTestSuccess": "پاسخ متنی موفق بود. فراخوانی ابزارها آزمایش نشده است.",
+  "ai.completionModelNotSet": "هیچ مدل تولید متنی پیکربندی نشده است. شناسه مدل را در تنظیمات ارائه‌دهنده هوش مصنوعی وارد کنید.",
+  "ai.invalidCompletionParameters": "ارائه‌دهنده هوش مصنوعی درخواست را رد کرد. شناسه مدل، پارامترها و سازگاری ابزارها با Chat Completions را بررسی کنید."
 }

@@ -29,7 +29,7 @@ func TestProviderAPIErrorsDoNotLeak(t *testing.T) {
 		{ErrApiKeyNotSet, 400}, {ErrInvalidAPIKey, 400}, {ErrRateLimited, 429},
 		{context.DeadlineExceeded, 500}, {context.Canceled, 500}, {ErrProviderUnavailable, 500},
 		{&providerFailure{category: providerPermission, status: 403}, 500},
-		{&providerFailure{category: providerInvalidRequest, status: 400}, 500},
+		{&providerFailure{category: providerInvalidRequest, status: 400}, 400},
 		{&providerFailure{category: providerInvalidResponse}, 500},
 		{errors.New(syntheticProviderPrivate), 500},
 	} {

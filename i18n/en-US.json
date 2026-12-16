@@ -1660,5 +1660,11 @@
   "admin.notification.teamRecipient": "Recipient for internal team tickets",
   "admin.notification.teamRecipientHelp": "Required only for team tickets without an employee. Use a separate recipient, not the sending mailbox. Employee tickets use the employee’s stored email.",
   "admin.notification.savedLive": "Email settings saved. Changes are effective immediately.",
-  "admin.notification.legacyTransition": "Until you save, the existing SMTP and TOML settings remain active. Saving activates the displayed shared mailbox and preserves the previous SMTP settings."
+  "admin.notification.legacyTransition": "Until you save, the existing SMTP and TOML settings remain active. Saving activates the displayed shared mailbox and preserves the previous SMTP settings.",
+  "admin.ai.modelPlaceholder": "Enter model ID",
+  "admin.ai.completionPresetHint": "Selects the provider base URL. Enter the model ID yourself. Changing providers clears the model, credentials and model parameters.",
+  "admin.ai.completionTestHint": "Test the current configuration successfully before saving. This checks a text completion, not tool calling.",
+  "admin.ai.completionTestSuccess": "Text completion successful. Tool calling has not been tested.",
+  "ai.completionModelNotSet": "No completion model is configured. Enter a model ID in the AI provider settings.",
+  "ai.invalidCompletionParameters": "The AI provider rejected the request. Check the model ID, parameters and Chat Completions tool compatibility."
 }

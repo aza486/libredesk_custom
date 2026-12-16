@@ -1017,5 +1017,11 @@
   "inbox.personalAnswered": "Respondidas",
   "inbox.personalSpam": "Spam",
   "conversation.personalInboxOwnerOnly": "Somente o proprietário pode abrir esta caixa pessoal.",
-  "conversation.personalOwnerVisibilityProtected": "O proprietário de uma caixa pessoal não pode ser removido da visibilidade."
+  "conversation.personalOwnerVisibilityProtected": "O proprietário de uma caixa pessoal não pode ser removido da visibilidade.",
+  "admin.ai.modelPlaceholder": "Digite o ID do modelo",
+  "admin.ai.completionPresetHint": "Seleciona a URL base do provedor. Digite o ID do modelo manualmente. Alterar o provedor limpa o modelo, as credenciais e os parâmetros do modelo.",
+  "admin.ai.completionTestHint": "Teste a configuração atual com sucesso antes de salvar. O teste verifica uma resposta de texto, não chamadas de ferramentas.",
+  "admin.ai.completionTestSuccess": "Resposta de texto recebida. As chamadas de ferramentas não foram testadas.",
+  "ai.completionModelNotSet": "Nenhum modelo de geração de texto está configurado. Digite um ID de modelo nas configurações do provedor de IA.",
+  "ai.invalidCompletionParameters": "O provedor de IA rejeitou a solicitação. Verifique o ID do modelo, os parâmetros e a compatibilidade das ferramentas com Chat Completions."
 }

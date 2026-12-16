@@ -1668,5 +1668,11 @@
   "admin.notification.teamRecipient": "Empfänger für interne Teamtickets",
   "admin.notification.teamRecipientHelp": "Nur für Teamtickets ohne Mitarbeiter erforderlich. Separate Empfängeradresse verwenden, nicht das Versandpostfach. Mitarbeitertickets verwenden die gespeicherte Mitarbeiteradresse.",
   "admin.notification.savedLive": "E-Mail-Einstellungen gespeichert. Änderungen sind sofort wirksam.",
-  "admin.notification.legacyTransition": "Bis zum Speichern gelten die bisherigen SMTP- und TOML-Einstellungen. Speichern aktiviert das angezeigte gemeinsame Postfach; bisherige SMTP-Werte bleiben erhalten."
+  "admin.notification.legacyTransition": "Bis zum Speichern gelten die bisherigen SMTP- und TOML-Einstellungen. Speichern aktiviert das angezeigte gemeinsame Postfach; bisherige SMTP-Werte bleiben erhalten.",
+  "admin.ai.modelPlaceholder": "Modell-ID eingeben",
+  "admin.ai.completionPresetHint": "Wählt die Basis-URL des Anbieters. Modell-ID selbst eingeben. Ein Anbieterwechsel leert Modell, Zugangsdaten und Modellparameter.",
+  "admin.ai.completionTestHint": "Die aktuelle Konfiguration vor dem Speichern erfolgreich testen. Geprüft wird eine Textantwort, kein Tool Calling.",
+  "admin.ai.completionTestSuccess": "Textantwort erfolgreich. Tool Calling wurde nicht geprüft.",
+  "ai.completionModelNotSet": "Kein Completion-Modell konfiguriert. Bitte eine Modell-ID in den KI-Anbietereinstellungen eintragen.",
+  "ai.invalidCompletionParameters": "Der KI-Anbieter hat die Anfrage abgelehnt. Bitte Modell-ID, Parameter und Tool-Kompatibilität mit Chat Completions prüfen."
 }

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"html"
+	"math"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -256,11 +257,31 @@ func (m *Manager) VisionEnabled() bool {
 	return cfg.Vision
 }
 
-// UpdateProviderConfig updates a provider type's config; a masked api_key keeps the stored key, a blank one clears it.
+// validateCompletionConfig normalizes model IDs and mirrors numeric form validation.
+func validateCompletionConfig(cfg *models.ProviderConfig) error {
+	cfg.Model = strings.TrimSpace(cfg.Model)
+	if cfg.Model == "" {
+		return ErrCompletionModelNotSet
+	}
+	if cfg.MaxTokens < 0 || (cfg.Temperature != nil &&
+		(math.IsNaN(*cfg.Temperature) || math.IsInf(*cfg.Temperature, 0) || *cfg.Temperature < 0 || *cfg.Temperature > 2)) {
+		return &providerFailure{category: providerInvalidRequest}
+	}
+	return nil
+}
+
+// UpdateProviderConfig validates before atomically replacing the stored JSONB configuration.
+// A masked API key keeps the stored key; a blank one clears it.
 func (m *Manager) UpdateProviderConfig(providerType string, in models.ProviderConfig) error {
 	if providerType != models.ProviderTypeCompletion && providerType != models.ProviderTypeEmbedding {
 		m.lo.Warn("invalid provider type", "provider", "openai_compatible", "category", string(providerInvalidConfiguration))
 		return envelope.NewError(envelope.InputError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
+	}
+
+	if providerType == models.ProviderTypeCompletion {
+		if err := validateCompletionConfig(&in); err != nil {
+			return m.providerError(err)
+		}
 	}
 
 	existing, err := m.getRawProviderConfig(providerType)
@@ -293,8 +314,12 @@ func (m *Manager) UpdateProviderConfig(providerType string, in models.ProviderCo
 		m.lo.Error("error encoding provider configuration", "provider", "openai_compatible", "operation", "encode_config")
 		return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
-	if _, err := m.q.UpdateProviderConfig.Exec(providerType, b); err != nil {
+	result, err := m.q.UpdateProviderConfig.Exec(providerType, b)
+	if err != nil {
 		m.lo.Error("error updating provider configuration", "provider", "openai_compatible", "operation", "write_config")
+		return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
+	}
+	if rows, err := result.RowsAffected(); err != nil || rows != 1 {
 		return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
@@ -315,6 +340,14 @@ func (m *Manager) TestProviderConfig(providerType string, in models.ProviderConf
 
 	cfg := in
 	cfg.Provider = "openai"
+	if providerType == models.ProviderTypeCompletion {
+		if err := validateCompletionConfig(&cfg); err != nil {
+			return m.testProviderError(err)
+		}
+	}
+	if crypto.IsEncrypted(cfg.APIKey) {
+		return envelope.NewError(envelope.InputError, m.i18n.T("admin.ai.reservedSecretPrefix"), nil)
+	}
 	if strings.Contains(cfg.APIKey, stringutil.PasswordDummy) {
 		stored, err := m.getProviderConfig(providerType)
 		if err != nil {
@@ -397,6 +430,12 @@ func (m *Manager) getProviderClient(providerType string) (ProviderClient, error)
 
 func (m *Manager) providerError(err error) error {
 	m.lo.Error("AI provider request failed", providerErrorFields(err)...)
+	if errors.Is(err, ErrCompletionModelNotSet) {
+		return envelope.NewError(envelope.InputError, m.i18n.T("ai.completionModelNotSet"), nil)
+	}
+	if safeProviderFailure(err).category == providerInvalidRequest {
+		return envelope.NewError(envelope.InputError, m.i18n.T("ai.invalidCompletionParameters"), nil)
+	}
 	if errors.Is(err, ErrInvalidAPIKey) {
 		return envelope.NewError(envelope.InputError, m.i18n.T("ai.invalidAPIKey"), nil)
 	}
@@ -419,6 +458,12 @@ func (m *Manager) providerError(err error) error {
 // provider text, including for errors supplied by future provider implementations.
 func (m *Manager) testProviderError(err error) error {
 	m.lo.Error("AI provider connection test failed", providerErrorFields(err)...)
+	if errors.Is(err, ErrCompletionModelNotSet) {
+		return envelope.NewError(envelope.InputError, m.i18n.T("ai.completionModelNotSet"), nil)
+	}
+	if safeProviderFailure(err).category == providerInvalidRequest {
+		return envelope.NewError(envelope.InputError, m.i18n.T("ai.invalidCompletionParameters"), nil)
+	}
 	if errors.Is(err, ErrApiKeyNotSet) {
 		return envelope.NewError(envelope.InputError, m.i18n.T("ai.apiKeyNotSet"), nil)
 	}

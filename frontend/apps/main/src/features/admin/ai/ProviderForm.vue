@@ -18,7 +18,9 @@
               </SelectItem>
             </SelectContent>
           </Select>
-          <p class="text-sm text-muted-foreground">{{ t('admin.ai.presetHint') }}</p>
+          <p class="text-sm text-muted-foreground">
+            {{ t(showEmbeddingFields ? 'admin.ai.presetHint' : 'admin.ai.completionPresetHint') }}
+          </p>
         </div>
 
         <div class="grid gap-6 md:grid-cols-2">
@@ -28,7 +30,9 @@
               <FormControl>
                 <Input
                   type="text"
-                  :placeholder="showEmbeddingFields ? 'text-embedding-3-small' : 'gpt-5.4-mini'"
+                  :placeholder="
+                    showEmbeddingFields ? 'text-embedding-3-small' : t('admin.ai.modelPlaceholder')
+                  "
                   v-bind="componentField"
                 />
               </FormControl>
@@ -40,7 +44,11 @@
             <FormItem>
               <FormLabel>{{ t('admin.ai.baseUrl') }}</FormLabel>
               <FormControl>
-                <Input type="text" placeholder="https://api.openai.com/v1" v-bind="componentField" />
+                <Input
+                  type="text"
+                  placeholder="https://api.openai.com/v1"
+                  v-bind="componentField"
+                />
               </FormControl>
               <FormDescription>{{ t('admin.ai.baseUrlHint') }}</FormDescription>
               <FormMessage />
@@ -122,7 +130,13 @@
               <FormItem>
                 <FormLabel>{{ t('admin.ai.dimensions') }}</FormLabel>
                 <FormControl>
-                  <Input type="number" min="1" step="1" placeholder="1536" v-bind="componentField" />
+                  <Input
+                    type="number"
+                    min="1"
+                    step="1"
+                    placeholder="1536"
+                    v-bind="componentField"
+                  />
                 </FormControl>
                 <FormDescription>{{ t('admin.ai.dimensionsHint') }}</FormDescription>
                 <FormMessage />
@@ -131,9 +145,23 @@
           </template>
         </div>
 
+        <p v-if="showCompletionFields" class="text-sm text-muted-foreground">
+          {{ t('admin.ai.completionTestHint') }}
+        </p>
         <div class="flex gap-2">
-          <Button type="submit" :isLoading="formLoading">{{ t('globals.messages.save') }}</Button>
-          <Button type="button" variant="secondary" :isLoading="testLoading" @click="onTest">
+          <Button
+            type="submit"
+            :isLoading="formLoading"
+            :disabled="!configLoaded || testLoading || !completionTestMatches"
+            >{{ t('globals.messages.save') }}</Button
+          >
+          <Button
+            type="button"
+            variant="secondary"
+            :isLoading="testLoading"
+            :disabled="!configLoaded || formLoading || testLoading"
+            @click="onTest"
+          >
             {{ t('admin.ai.testConnection') }}
           </Button>
         </div>
@@ -143,7 +171,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import * as z from 'zod'
@@ -193,6 +221,8 @@ const formLoading = ref(false)
 const testLoading = ref(false)
 const hasApiKey = ref(false)
 const selectedPreset = ref('')
+const configLoaded = ref(false)
+const testedPayload = ref(null)
 
 // Sensible starting values shown when a provider has none saved yet.
 // Temperature stays blank: some models reject non-default values, so the provider default is the safe start.
@@ -202,38 +232,33 @@ const fieldDefaults = {
   dimensions: props.showEmbeddingFields ? '1536' : ''
 }
 
-// OpenAI-compatible provider presets: pre-fill base URL + model (+ dims for embedding).
+// Completion presets only select the endpoint. Model IDs are supplied by the administrator.
 const completionPresets = [
-  { value: 'openai', label: 'OpenAI', base_url: 'https://api.openai.com/v1', model: 'gpt-5.4-mini' },
+  { value: 'openai', label: 'OpenAI', base_url: 'https://api.openai.com/v1' },
   {
     value: 'anthropic',
     label: 'Anthropic (Claude)',
-    base_url: 'https://api.anthropic.com/v1',
-    model: 'claude-sonnet-4-6'
+    base_url: 'https://api.anthropic.com/v1'
   },
   {
     value: 'openrouter',
     label: 'OpenRouter',
-    base_url: 'https://openrouter.ai/api/v1',
-    model: 'openai/gpt-5.4-mini'
+    base_url: 'https://openrouter.ai/api/v1'
   },
   {
     value: 'groq',
     label: 'Groq',
-    base_url: 'https://api.groq.com/openai/v1',
-    model: 'openai/gpt-oss-120b'
+    base_url: 'https://api.groq.com/openai/v1'
   },
   {
     value: 'together',
     label: 'Together AI',
-    base_url: 'https://api.together.ai/v1',
-    model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo'
+    base_url: 'https://api.together.ai/v1'
   },
   {
     value: 'ollama',
     label: 'Ollama (local)',
-    base_url: 'http://localhost:11434/v1',
-    model: 'llama3.1'
+    base_url: 'http://localhost:11434/v1'
   }
 ]
 const embeddingPresets = [
@@ -266,7 +291,9 @@ const applyPreset = (value) => {
   const preset = presets.value.find((p) => p.value === value)
   if (!preset) return
   form.setFieldValue('base_url', preset.base_url)
-  form.setFieldValue('model', preset.model)
+  if (props.showEmbeddingFields) {
+    form.setFieldValue('model', preset.model)
+  }
   if (props.showEmbeddingFields && preset.dimensions != null) {
     form.setFieldValue('dimensions', preset.dimensions)
   }
@@ -287,9 +314,12 @@ const isPositiveInt = (v) => {
 const form = useForm({
   validationSchema: toTypedSchema(
     z.object({
-      model: z.string({ required_error: t('globals.messages.required') }).min(1, {
-        message: t('globals.messages.required')
-      }),
+      model: z
+        .string({ required_error: t('globals.messages.required') })
+        .trim()
+        .min(1, {
+          message: t('globals.messages.required')
+        }),
       base_url: z.string().optional(),
       api_key: z.string().optional(),
       instructions: z.string().optional(),
@@ -319,6 +349,28 @@ const form = useForm({
   }
 })
 
+// Cover manual URL edits as well as presets; synchronous watching keeps initial loading intact.
+watch(
+  () => (form.values.base_url || '').replace(/\/+$/, ''),
+  (endpoint, previous) => {
+    if (!configLoaded.value || props.showEmbeddingFields || endpoint === previous) return
+    form.setValues(
+      {
+        model: '',
+        api_key: '',
+        reasoning_effort: '',
+        temperature: '',
+        max_tokens: fieldDefaults.maxTokens,
+        vision: false
+      },
+      false
+    )
+    hasApiKey.value = false
+    testedPayload.value = null
+  },
+  { flush: 'sync' }
+)
+
 onMounted(async () => {
   try {
     const resp = await api.getAIConfig(props.type)
@@ -342,6 +394,11 @@ onMounted(async () => {
       },
       false
     )
+    selectedPreset.value =
+      presets.value.find(
+        (p) => p.base_url.replace(/\/+$/, '') === (data.base_url || '').replace(/\/+$/, '')
+      )?.value || ''
+    configLoaded.value = true
   } catch (error) {
     emitter.emit(EMITTER_EVENTS.SHOW_TOAST, {
       variant: 'destructive',
@@ -352,7 +409,7 @@ onMounted(async () => {
 
 const buildPayload = (values) => {
   const payload = {
-    model: values.model,
+    model: values.model.trim(),
     base_url: values.base_url || ''
   }
   payload.api_key = values.api_key || ''
@@ -372,14 +429,26 @@ const buildPayload = (values) => {
   return payload
 }
 
+const completionTestMatches = computed(
+  () =>
+    !props.showCompletionFields || testedPayload.value === JSON.stringify(buildPayload(form.values))
+)
+
 const onTest = async () => {
+  if (!configLoaded.value || formLoading.value || testLoading.value) return
+  testedPayload.value = null
+  form.setFieldValue('model', (form.values.model || '').trim(), false)
   const { valid } = await form.validate()
   if (!valid) return
   try {
     testLoading.value = true
-    await api.testAIConfig(props.type, buildPayload(form.values))
+    const payload = buildPayload(form.values)
+    await api.testAIConfig(props.type, payload)
+    testedPayload.value = JSON.stringify(payload)
     emitter.emit(EMITTER_EVENTS.SHOW_TOAST, {
-      description: t('admin.ai.testSuccess')
+      description: t(
+        props.showCompletionFields ? 'admin.ai.completionTestSuccess' : 'admin.ai.testSuccess'
+      )
     })
   } catch (error) {
     emitter.emit(EMITTER_EVENTS.SHOW_TOAST, {
@@ -392,11 +461,18 @@ const onTest = async () => {
 }
 
 const onSubmit = form.handleSubmit(async (values) => {
+  if (!configLoaded.value || testLoading.value || formLoading.value || !completionTestMatches.value)
+    return
+  const payload = buildPayload(values)
+  if (props.showCompletionFields && testedPayload.value !== JSON.stringify(payload)) return
   try {
     formLoading.value = true
-    await api.updateAIConfig(props.type, buildPayload(values))
+    await api.updateAIConfig(props.type, payload)
     hasApiKey.value = !!values.api_key
     form.setFieldValue('api_key', hasApiKey.value ? '•'.repeat(10) : '')
+    testedPayload.value = JSON.stringify(
+      buildPayload({ ...values, api_key: hasApiKey.value ? '•'.repeat(10) : '' })
+    )
     emitter.emit(EMITTER_EVENTS.SHOW_TOAST, {
       description: t('globals.messages.savedSuccessfully')
     })
