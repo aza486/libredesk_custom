@@ -1,11 +1,20 @@
-# Security Reports
+# PixelDesk security reporting
 
-PixelDesk is maintained by Daniel Podjapolski / aza486 in
-https://github.com/aza486/libredesk_custom. A private reporting channel for this
-fork is not yet confirmed; do not post secrets or customer data in public issues.
+Maintainer: Daniel Podjapolski / aza486, https://github.com/aza486/libredesk_custom.
+Private Vulnerability Reporting has not yet been activated and tested by the
+maintainer. Once enabled, use this repository's Security → Report a vulnerability
+link. Do not send credentials, customer records or exploit details in public issues.
+Until activation, a public issue may request a private contact channel without
+including sensitive details. No email address or response-time promise is implied.
 
-For vulnerabilities in the original LibreDesk project, its upstream reporting
-channel is https://github.com/abhinavxd/libredesk/security/advisories.
+Report the affected PixelDesk version/commit, synthetic reproduction, impact and
+suggested mitigation through the verified private channel. Never use real customer
+data. Security fixes require review and regression tests; scanner failures and
+confirmed blocking findings prevent acceptance. AGPL-3.0 and original LibreDesk
+copyright and attribution obligations remain intact.
+
+Original LibreDesk reports belong to its own upstream channel:
+https://github.com/abhinavxd/libredesk/security/advisories.
 
 ## Threat model
 

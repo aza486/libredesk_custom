@@ -126,8 +126,8 @@ describe('Shared notification and internal mailbox', () => {
               imap: [],
               smtp: [
                 {
-                  host: Cypress.env('SMTP_HOST') || 'mailhog',
-                  port: Number(Cypress.env('SMTP_PORT') || 1025),
+                  host: Cypress.expose('SMTP_HOST') || 'mailhog',
+                  port: Number(Cypress.expose('SMTP_PORT') || 1025),
                   auth_protocol: 'none',
                   tls_type: 'none',
                   max_conns: 2,
@@ -311,7 +311,7 @@ describe('Shared notification and internal mailbox', () => {
       }
     })
     cy.request(
-      `${Cypress.env('MAILHOG_URL') || 'http://localhost:8025'}/api/v2/messages?limit=1000`
+      `${Cypress.expose('MAILHOG_URL') || 'http://localhost:8025'}/api/v2/messages?limit=1000`
     ).then(({ body }) => {
       const delivered = body.items.filter((message) =>
         (message.Content.Headers.Subject || []).some((subject) => subject.includes(ticketSubject))

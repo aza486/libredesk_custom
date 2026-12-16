@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/abhinavxd/libredesk/internal/dbutil"
 	"html"
 	"net/mail"
 	"path/filepath"
@@ -86,7 +87,7 @@ func (m *Manager) Run(ctx context.Context, incomingQWorkers, outgoingQWorkers, s
 
 			// Get pending outgoing messages and skip the currently processing message ids.
 			if err := m.q.GetOutgoingPendingMessages.Select(&pendingMessages, pq.Array(messageIDs)); err != nil {
-				m.lo.Error("error fetching pending messages from db", "error", err)
+				m.lo.Error("error fetching pending messages from db", "category", dbutil.ErrorCategory(err))
 				continue
 			}
 
@@ -124,7 +125,7 @@ func (m *Manager) IncomingMessageWorker(ctx context.Context) {
 				return
 			}
 			if _, err := m.ProcessIncomingMessage(msg); err != nil {
-				m.lo.Error("error processing incoming msg", "error", err)
+				m.lo.Error("error processing incoming msg", "category", dbutil.ErrorCategory(err))
 			}
 		}
 	}
@@ -155,7 +156,7 @@ func (m *Manager) sendOutgoingMessage(message models.Message) {
 	// Helper function to handle errors
 	handleError := func(err error, errorMsg string) bool {
 		if err != nil {
-			m.lo.Error(errorMsg, "error", err, "message_id", message.ID)
+			m.lo.Error(errorMsg, "category", dbutil.ErrorCategory(err), "message_id", message.ID)
 			m.UpdateMessageStatus(message.UUID, models.MessageStatusFailed)
 			return true
 		}
@@ -271,13 +272,13 @@ func (m *Manager) sendOutgoingMessage(message models.Message) {
 	// Skip system user replies since we only update timestamps and SLA for human replies.
 	systemUser, err := m.userStore.GetSystemUser()
 	if err != nil {
-		m.lo.Error("error fetching system user", "error", err)
+		m.lo.Error("error fetching system user", "category", dbutil.ErrorCategory(err))
 		return
 	}
 	if message.SenderID != systemUser.ID {
 		conversation, err := m.GetConversation(message.ConversationID, "", "")
 		if err != nil {
-			m.lo.Error("error fetching conversation", "conversation_id", message.ConversationID, "error", err)
+			m.lo.Error("error fetching conversation", "conversation_id", message.ConversationID, "category", dbutil.ErrorCategory(err))
 			return
 		}
 
@@ -287,19 +288,19 @@ func (m *Manager) sendOutgoingMessage(message models.Message) {
 
 		var isFirstReply bool
 		if err := m.q.UpdateConversationReplyTimestamps.QueryRow(message.ConversationID, now).Scan(&isFirstReply); err != nil {
-			m.lo.Error("error updating conversation reply timestamps", "error", err)
+			m.lo.Error("error updating conversation reply timestamps", "category", dbutil.ErrorCategory(err))
 		} else if isFirstReply {
 			wsData["first_reply_at"] = nowStr
 			// Stamp the first-response SLA immediately.
 			if err := m.slaStore.EvaluateConversationSLA(message.ConversationID); err != nil {
-				m.lo.Error("error evaluating SLA after first reply", "conversation_id", message.ConversationID, "error", err)
+				m.lo.Error("error evaluating SLA after first reply", "conversation_id", message.ConversationID, "category", dbutil.ErrorCategory(err))
 			}
 		}
 
 		// Mark latest SLA event for next response metric as met.
 		metAt, err := m.slaStore.SetLatestSLAEventMetAt(conversation.AppliedSLAID.Int, sla.MetricNextResponse)
 		if err != nil && !errors.Is(err, sla.ErrLatestSLAEventNotFound) {
-			m.lo.Error("error setting next response SLA event `met_at`", "conversation_id", conversation.ID, "metric", sla.MetricNextResponse, "applied_sla_id", conversation.AppliedSLAID.Int, "error", err)
+			m.lo.Error("error setting next response SLA event `met_at`", "conversation_id", conversation.ID, "metric", sla.MetricNextResponse, "applied_sla_id", conversation.AppliedSLAID.Int, "category", dbutil.ErrorCategory(err))
 		} else if !metAt.IsZero() {
 			wsData["next_response_met_at"] = metAt.Format(time.RFC3339)
 		}
@@ -403,8 +404,7 @@ func (m *Manager) RenderMessageInTemplate(channel string, message *models.Messag
 				"could not render email content using template",
 				"id", message.ID,
 				"template_id", templateID,
-				"error", err,
-			)
+				"category", dbutil.ErrorCategory(err))
 			return fmt.Errorf("could not render email content using template: %w", err)
 		}
 	case inbox.ChannelLiveChat:
@@ -433,7 +433,7 @@ func (m *Manager) GetConversationMessages(conversationUUID string, page, pageSiz
 	qArgs = append(qArgs, conversationUUID, private, typesArg)
 	query, pageSize, qArgs, err := m.generateMessagesQuery(m.q.GetMessages, qArgs, page, pageSize)
 	if err != nil {
-		m.lo.Error("error generating messages query", "error", err)
+		m.lo.Error("error generating messages query", "category", dbutil.ErrorCategory(err))
 		return messages, pageSize, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
@@ -442,12 +442,12 @@ func (m *Manager) GetConversationMessages(conversationUUID string, page, pageSiz
 	})
 	defer tx.Rollback()
 	if err != nil {
-		m.lo.Error("error preparing get messages query", "error", err)
+		m.lo.Error("error preparing get messages query", "category", dbutil.ErrorCategory(err))
 		return messages, pageSize, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
 	if err := tx.Select(&messages, query, qArgs...); err != nil {
-		m.lo.Error("error fetching conversations", "error", err)
+		m.lo.Error("error fetching conversations", "category", dbutil.ErrorCategory(err))
 		return messages, pageSize, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
@@ -482,7 +482,7 @@ func (m *Manager) GetAllConversationMessages(conversationUUID string, private *b
 func (m *Manager) GetMessage(uuid string) (models.Message, error) {
 	var message models.Message
 	if err := m.q.GetMessage.Get(&message, uuid); err != nil {
-		m.lo.Error("error fetching message", "uuid", uuid, "error", err)
+		m.lo.Error("error fetching message", "category", dbutil.ErrorCategory(err))
 		return message, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
@@ -494,8 +494,7 @@ func (m *Manager) GetMessage(uuid string) (models.Message, error) {
 
 func (m *Manager) DeletePrivateNote(
 	messageUUID string,
-	currentUserID int,
-) error {
+	currentUserID int) error {
 
 	message, err := m.GetMessage(messageUUID)
 	if err != nil {
@@ -507,8 +506,7 @@ func (m *Manager) DeletePrivateNote(
 		return envelope.NewError(
 			envelope.PermissionError,
 			"only private notes can be deleted",
-			nil,
-		)
+			nil)
 	}
 
 	// Nur Ersteller
@@ -516,32 +514,27 @@ func (m *Manager) DeletePrivateNote(
 		return envelope.NewError(
 			envelope.PermissionError,
 			"only the creator can delete this note",
-			nil,
-		)
+			nil)
 	}
 
 	// Mentions entfernen
 	if _, err := m.q.DeleteMessageMentions.Exec(
-		message.ID,
-	); err != nil {
+		message.ID); err != nil {
 		m.lo.Error(
 			"DELETE NOTE MENTIONS FAILED",
 			"messageID", message.ID,
-			"error", err,
-		)
+			"category", dbutil.ErrorCategory(err))
 		return err
 	}
 
 	// Nachricht entfernen
 	if _, err := m.q.DeleteMessage.Exec(
 		message.ID,
-		nil,
-	); err != nil {
+		nil); err != nil {
 		m.lo.Error(
 			"DELETE NOTE FAILED",
 			"messageID", message.ID,
-			"error", err,
-		)
+			"category", dbutil.ErrorCategory(err))
 		return err
 	}
 	// Aktualisiere die Conversation Preview
@@ -549,8 +542,7 @@ func (m *Manager) DeletePrivateNote(
 
 	err = m.q.GetLatestConversationMessage.Get(
 		&latest,
-		message.ConversationID,
-	)
+		message.ConversationID)
 
 	if err == nil {
 
@@ -568,8 +560,7 @@ func (m *Manager) DeletePrivateNote(
 			latest.Type,
 			latest.Private,
 			latest.CreatedAt,
-			latest.SenderID,
-		)
+			latest.SenderID)
 	}
 	return nil
 }
@@ -587,7 +578,7 @@ func (m *Manager) SignAttachmentURLs(attachments attachment.Attachments) {
 // UpdateMessageStatus updates the status of a message.
 func (m *Manager) UpdateMessageStatus(messageUUID string, status string) error {
 	if _, err := m.q.UpdateMessageStatus.Exec(status, messageUUID); err != nil {
-		m.lo.Error("error updating message status", "message_uuid", messageUUID, "error", err)
+		m.lo.Error("error updating message status", "category", dbutil.ErrorCategory(err))
 		return err
 	}
 
@@ -597,7 +588,7 @@ func (m *Manager) UpdateMessageStatus(messageUUID string, status string) error {
 
 	// Trigger webhook for message update.
 	if message, err := m.GetMessage(messageUUID); err != nil {
-		m.lo.Error("error fetching message for webhook event", "uuid", messageUUID, "error", err)
+		m.lo.Error("error fetching message for webhook event", "category", dbutil.ErrorCategory(err))
 	} else {
 		m.webhookStore.TriggerEvent(wmodels.EventMessageUpdated, message)
 	}
@@ -608,7 +599,7 @@ func (m *Manager) UpdateMessageStatus(messageUUID string, status string) error {
 // MarkMessageAsPending updates message status to `Pending`, enqueuing it for sending.
 func (m *Manager) MarkMessageAsPending(uuid string) error {
 	if err := m.UpdateMessageStatus(uuid, models.MessageStatusPending); err != nil {
-		m.lo.Error("error marking message as pending", "uuid", uuid, "error", err)
+		m.lo.Error("error marking message as pending", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.errorSendingMessage"), nil)
 	}
 	return nil
@@ -673,7 +664,7 @@ func (m *Manager) CreateContactMessage(media []mmodels.Media, contactID int, con
 
 	// Process post-message hooks (reopen, waiting since, automation, SLA).
 	if err := m.ProcessIncomingMessageHooks(conversationUUID, isNewConversation); err != nil {
-		m.lo.Error("error processing incoming message hooks", "conversation_uuid", conversationUUID, "error", err)
+		m.lo.Error("error processing incoming message hooks", "category", dbutil.ErrorCategory(err))
 	}
 
 	return message, nil
@@ -715,7 +706,7 @@ func (m *Manager) QueueReply(media []mmodels.Media, inboxID, senderID, contactID
 
 	inboxRecord, err := m.inboxStore.GetDBRecord(inboxID)
 	if err != nil {
-		m.lo.Error("error fetching inbox record", "inbox_id", inboxID, "error", err)
+		m.lo.Error("error fetching inbox record", "inbox_id", inboxID, "category", dbutil.ErrorCategory(err))
 		return models.Message{}, err
 	}
 
@@ -764,7 +755,7 @@ func (m *Manager) QueueReply(media []mmodels.Media, inboxID, senderID, contactID
 		}
 		sourceID, err = stringutil.GenerateEmailMessageID(conversationUUID, inboxRecord.From)
 		if err != nil {
-			m.lo.Error("error generating source message id", "error", err)
+			m.lo.Error("error generating source message id", "category", dbutil.ErrorCategory(err))
 			return models.Message{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 		}
 	}
@@ -781,7 +772,7 @@ func (m *Manager) QueueReply(media []mmodels.Media, inboxID, senderID, contactID
 	// Marshal meta.
 	metaJSON, err := json.Marshal(metaMap)
 	if err != nil {
-		m.lo.Error("error marshalling message meta map to JSON", "error", err)
+		m.lo.Error("error marshalling message meta map to JSON", "category", dbutil.ErrorCategory(err))
 		return models.Message{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
@@ -848,7 +839,7 @@ func (m *Manager) insertMessageWithMentions(message *models.Message, spamDetecti
 
 	tx, err := m.db.Beginx()
 	if err != nil {
-		m.lo.Error("error beginning message insert transaction", "error", err)
+		m.lo.Error("error beginning message insert transaction", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	defer tx.Rollback()
@@ -873,7 +864,7 @@ func (m *Manager) insertMessageWithMentions(message *models.Message, spamDetecti
 
 	if err := tx.Stmtx(m.q.InsertMessage).Get(message, message.Type, message.Status, message.ConversationID, message.ConversationUUID, message.Content, message.TextContent, message.SenderID, message.SenderType,
 		message.Private, message.ContentType, message.SourceID, message.Meta); err != nil {
-		m.lo.Error("error inserting message in db", "error", err)
+		m.lo.Error("error inserting message in db", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
@@ -890,7 +881,7 @@ func (m *Manager) insertMessageWithMentions(message *models.Message, spamDetecti
 	}
 
 	if err := tx.Commit(); err != nil {
-		m.lo.Error("error committing message insert transaction", "error", err)
+		m.lo.Error("error committing message insert transaction", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
@@ -926,7 +917,7 @@ func (m *Manager) insertMessageWithMentions(message *models.Message, spamDetecti
 		if item, err := m.GetConversationListItem(message.ConversationUUID); err == nil {
 			convItem = &item
 		} else {
-			m.lo.Error("error fetching conversation list item for broadcast", "uuid", message.ConversationUUID, "error", err)
+			m.lo.Error("error fetching conversation list item for broadcast", "category", dbutil.ErrorCategory(err))
 		}
 		m.BroadcastNewMessage(message, convItem, lastMessage)
 	}
@@ -934,7 +925,7 @@ func (m *Manager) insertMessageWithMentions(message *models.Message, spamDetecti
 	// Refetch the message to get all fields populated (e.g., author, media URLs).
 	refetchedMessage, err := m.GetMessage(message.UUID)
 	if err != nil {
-		m.lo.Error("error fetching message after insert", "error", err)
+		m.lo.Error("error fetching message after insert", "category", dbutil.ErrorCategory(err))
 	} else {
 		*message = refetchedMessage
 	}
@@ -1000,7 +991,7 @@ func (m *Manager) RecordTagRemoval(conversationUUID string, tag string, actor um
 func (m *Manager) InsertConversationActivity(activityType, conversationUUID, newValue string, actor umodels.User) error {
 	content, err := m.getMessageActivityContent(activityType, newValue, actor.FullName())
 	if err != nil {
-		m.lo.Error("error could not generate activity content", "error", err)
+		m.lo.Error("error could not generate activity content", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 
@@ -1020,7 +1011,7 @@ func (m *Manager) InsertConversationActivity(activityType, conversationUUID, new
 	}
 
 	if err := m.InsertMessage(&message); err != nil {
-		m.lo.Error("error inserting activity message", "error", err)
+		m.lo.Error("error inserting activity message", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return nil
@@ -1030,7 +1021,7 @@ func (m *Manager) InsertConversationActivity(activityType, conversationUUID, new
 func (m *Manager) getConversationUUIDFromMessageUUID(uuid string) (string, error) {
 	var conversationUUID string
 	if err := m.q.GetConversationUUIDFromMessageUUID.Get(&conversationUUID, uuid); err != nil {
-		m.lo.Error("error fetching conversation uuid from message uuid", "uuid", uuid, "error", err)
+		m.lo.Error("error fetching conversation uuid from message uuid", "category", dbutil.ErrorCategory(err))
 		return conversationUUID, err
 	}
 	return conversationUUID, nil
@@ -1120,7 +1111,7 @@ func (m *Manager) ProcessIncomingMessage(in models.IncomingMessage) (models.Mess
 			Type:      umodels.UserTypeContact,
 		}
 		if err := m.userStore.ResolveContact(&user, umodels.ContactSync); err != nil {
-			m.lo.Error("error creating contact for incoming message", "message_source_id", in.SourceID.String, "error", err)
+			m.lo.Error("error creating contact for incoming message", "category", dbutil.ErrorCategory(err))
 			return models.Message{}, fmt.Errorf("creating contact: %w", err)
 		}
 		senderID = user.ID
@@ -1132,7 +1123,7 @@ func (m *Manager) ProcessIncomingMessage(in models.IncomingMessage) (models.Mess
 	if conversationID == 0 {
 		conversationID, conversationUUID, isNewConversation, err = m.findOrCreateConversation(in)
 		if err != nil {
-			m.lo.Error("error finding or creating conversation for incoming message", "message_source_id", in.SourceID.String, "error", err)
+			m.lo.Error("error finding or creating conversation for incoming message", "category", dbutil.ErrorCategory(err))
 			return models.Message{}, err
 		}
 	}
@@ -1151,9 +1142,9 @@ func (m *Manager) ProcessIncomingMessage(in models.IncomingMessage) (models.Mess
 
 	// Upload message attachments. On failure, delete the conversation if it was just created for this message.
 	if upErr := m.uploadMessageAttachments(&msg); upErr != nil {
-		m.lo.Error("error uploading message attachments", "message_source_id", in.SourceID.String, "error", upErr)
+		m.lo.Error("error uploading message attachments", "category", dbutil.ErrorCategory(upErr))
 		if isNewConversation && conversationUUID != "" {
-			m.lo.Info("deleting conversation as message attachment upload failed", "conversation_uuid", conversationUUID, "message_source_id", in.SourceID.String)
+			m.lo.Info("deleting conversation as message attachment upload failed")
 			if err := m.DeleteConversation(conversationUUID); err != nil {
 				return models.Message{}, fmt.Errorf("deleting conversation after message attachment upload failure: %w", err)
 			}
@@ -1163,7 +1154,7 @@ func (m *Manager) ProcessIncomingMessage(in models.IncomingMessage) (models.Mess
 
 	// Insert message. On failure, delete the conversation if it was just created for this message.
 	if err = m.InsertMessage(&msg); err != nil {
-		m.lo.Error("error inserting incoming message", "message_source_id", in.SourceID.String, "conversation_uuid", conversationUUID, "is_new", isNewConversation, "error", err)
+		m.lo.Error("error inserting incoming message", "is_new", isNewConversation, "category", dbutil.ErrorCategory(err))
 		if isNewConversation && conversationUUID != "" {
 			if delErr := m.DeleteConversation(conversationUUID); delErr != nil {
 				return models.Message{}, fmt.Errorf("deleting conversation after message insert failure: %w", delErr)
@@ -1178,7 +1169,7 @@ func (m *Manager) ProcessIncomingMessage(in models.IncomingMessage) (models.Mess
 
 	// Process post-message hooks (automation rules, webhooks, SLA, etc.).
 	if err := m.ProcessIncomingMessageHooks(msg.ConversationUUID, isNewConversation); err != nil {
-		m.lo.Error("error processing incoming message hooks", "conversation_uuid", msg.ConversationUUID, "error", err)
+		m.lo.Error("error processing incoming message hooks", "category", dbutil.ErrorCategory(err))
 		return models.Message{}, fmt.Errorf("processing incoming message hooks: %w", err)
 	}
 	return msg, nil
@@ -1214,7 +1205,7 @@ func (m *Manager) resolveByPlusAddress(in *models.IncomingMessage) (senderID, co
 		return 0, 0, "", fmt.Errorf("fetching conversation: %w", err)
 	}
 
-	m.lo.Debug("matched conversation by plus-addressed Reply-To", "conversation_uuid", conversation.UUID, "contact_email", in.Contact.Email.String)
+	m.lo.Debug("matched conversation by plus-addressed Reply-To")
 
 	conversationID = conversation.ID
 	conversationUUID = conversation.UUID
@@ -1236,7 +1227,7 @@ func (m *Manager) resolveByPlusAddress(in *models.IncomingMessage) (senderID, co
 
 	user, contactErr := m.userStore.Get(0, in.Contact.Email.String, []string{umodels.UserTypeContact})
 	if contactErr == nil {
-		m.lo.Debug("a contact already exists with the same email as visitor; not upgrading visitor", "conversation_uuid", conversation.UUID, "contact_email", in.Contact.Email.String, "contact_user_id", user.ID)
+		m.lo.Debug("a contact already exists with the same email as visitor; not upgrading visitor", "contact_user_id", user.ID)
 		// A contact with this email already exists; don't upgrade visitor.
 		// Let contact resolution find the correct sender ID.
 		return 0, conversationID, conversationUUID, nil
@@ -1256,7 +1247,7 @@ func (m *Manager) resolveByPlusAddress(in *models.IncomingMessage) (senderID, co
 		return 0, 0, "", fmt.Errorf("upgrading visitor to contact: %w", err)
 	}
 
-	m.lo.Debug("upgraded visitor to contact", "conversation_uuid", conversation.UUID, "contact_id", conversation.Contact.ID)
+	m.lo.Debug("upgraded visitor to contact", "contact_id", conversation.Contact.ID)
 
 	// Notify conversation subscribers that the contact type has changed.
 	m.BroadcastContactUpdate(conversation.ContactID, map[string]any{"type": umodels.UserTypeContact})
@@ -1270,7 +1261,6 @@ func (m *Manager) isVisitorUpgradeSafe(conversation models.Conversation) bool {
 	if conversation.LastContinuityEmailSentAt.Valid {
 		if time.Since(conversation.LastContinuityEmailSentAt.Time) > upgradeWindowTTL {
 			m.lo.Info("visitor upgrade blocked: continuity email TTL expired",
-				"conversation_uuid", conversation.UUID,
 				"last_sent", conversation.LastContinuityEmailSentAt.Time,
 				"age", time.Since(conversation.LastContinuityEmailSentAt.Time).String(),
 				"max_ttl", upgradeWindowTTL.String())
@@ -1294,13 +1284,13 @@ func (m *Manager) ProcessIncomingLiveChatMessage(msg models.Message) (models.Mes
 
 	// Advance contact_last_seen_at.
 	if err := m.UpdateConversationContactLastSeen(msg.ConversationUUID); err != nil {
-		m.lo.Error("error updating contact last seen after livechat message", "conversation_uuid", msg.ConversationUUID, "error", err)
+		m.lo.Error("error updating contact last seen after livechat message", "category", dbutil.ErrorCategory(err))
 	}
 
 	// Process post-message hooks (automation rules, webhooks, SLA, etc.).
 	// isNewConversation = false since conversation always exists for live chat.
 	if err := m.ProcessIncomingMessageHooks(msg.ConversationUUID, false); err != nil {
-		m.lo.Error("error processing incoming message hooks", "conversation_uuid", msg.ConversationUUID, "error", err)
+		m.lo.Error("error processing incoming message hooks", "category", dbutil.ErrorCategory(err))
 	}
 
 	return msg, nil
@@ -1313,7 +1303,7 @@ func (m *Manager) MessageExists(messageID string, inboxID int) (bool, error) {
 		if errors.Is(err, errConversationNotFound) {
 			return false, nil
 		}
-		m.lo.Error("error fetching message from db", "error", err)
+		m.lo.Error("error fetching message from db", "category", dbutil.ErrorCategory(err))
 		return false, err
 	}
 	return true, nil
@@ -1343,7 +1333,7 @@ func (m *Manager) GetConversationByMessageID(id int) (models.Conversation, error
 		if err == sql.ErrNoRows {
 			return conversation, envelope.NewError(envelope.NotFoundError, m.i18n.T("validation.notFoundConversation"), nil)
 		}
-		m.lo.Error("error fetching message from DB", "error", err)
+		m.lo.Error("error fetching message from DB", "category", dbutil.ErrorCategory(err))
 		return conversation, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return m.GetConversation(0, conversation.UUID, "")
@@ -1439,7 +1429,7 @@ func (m *Manager) uploadMessageAttachments(message *models.Message) error {
 			}
 
 			if exists {
-				m.lo.Debug("inline attachment exists, reusing", "content_id", storedCID, "media_uuid", mediaUUID)
+				m.lo.Debug("inline attachment exists, reusing", "media_uuid", mediaUUID)
 				continue
 			}
 			contentID = storedCID
@@ -1448,11 +1438,11 @@ func (m *Manager) uploadMessageAttachments(message *models.Message) error {
 		attachment.Name = stringutil.SanitizeFilename(attachment.Name)
 
 		if len(attachment.Content) == 0 {
-			m.lo.Warn("skipping empty attachment", "name", attachment.Name, "content_id", contentID, "content_type", attachment.ContentType, "disposition", attachment.Disposition, "message_source_id", message.SourceID.String, "conversation_uuid", message.ConversationUUID)
+			m.lo.Warn("skipping empty attachment", "disposition", attachment.Disposition)
 			continue
 		}
 
-		m.lo.Debug("uploading message attachment", "name", attachment.Name, "content_id", contentID, "size", attachment.Size, "content_type", attachment.ContentType, "disposition", attachment.Disposition)
+		m.lo.Debug("uploading message attachment", "size", attachment.Size, "disposition", attachment.Disposition)
 
 		// Upload and insert entry in media table.
 		attachReader := bytes.NewReader(attachment.Content)
@@ -1470,7 +1460,7 @@ func (m *Manager) uploadMessageAttachments(message *models.Message) error {
 			true,         /** private **/
 		)
 		if err != nil {
-			m.lo.Error("failed to upload attachment", "name", attachment.Name, "content_type", attachment.ContentType, "size", attachment.Size, "content_id", contentID, "disposition", attachment.Disposition, "conversation_uuid", message.ConversationUUID, "message_source_id", message.SourceID.String, "error", err)
+			m.lo.Error("failed to upload attachment", "size", attachment.Size, "disposition", attachment.Disposition, "category", dbutil.ErrorCategory(err))
 			return fmt.Errorf("failed to upload media %s: %w", attachment.Name, err)
 		}
 
@@ -1478,7 +1468,7 @@ func (m *Manager) uploadMessageAttachments(message *models.Message) error {
 		attachmentExt := strings.TrimPrefix(strings.ToLower(filepath.Ext(attachment.Name)), ".")
 		if slices.Contains(image.Exts, attachmentExt) && image.IsImageByContent(bytes.NewReader(attachment.Content)) {
 			if err := m.uploadThumbnailForMedia(media, attachment.Content); err != nil {
-				m.lo.Error("error uploading thumbnail", "error", err)
+				m.lo.Error("error uploading thumbnail", "category", dbutil.ErrorCategory(err))
 			}
 		}
 
@@ -1538,24 +1528,18 @@ func (m *Manager) findOrCreateConversation(in models.IncomingMessage) (int, stri
 		if serviceErr != nil {
 			m.lo.Error(
 				"failed to check service email address",
-				"email", in.Contact.Email.String,
-				"error", serviceErr,
-			)
+				"category", dbutil.ErrorCategory(serviceErr))
 		} else if isServiceMail {
 			if err := m.syncServiceEmailTag(conversationUUID); err != nil {
 				m.lo.Error(
 					"failed to add service mail system tag",
-					"conversation_uuid", conversationUUID,
-					"error", err,
-				)
+					"category", dbutil.ErrorCategory(err))
 			}
 		} else {
 			if err := m.AddSystemTags(conversationUUID, []string{"🦽Kundenticket"}); err != nil {
 				m.lo.Error(
 					"failed to add customer system tag",
-					"conversation_uuid", conversationUUID,
-					"error", err,
-				)
+					"category", dbutil.ErrorCategory(err))
 			}
 		}
 		return conversationID, conversationUUID, true, nil
@@ -1580,7 +1564,7 @@ func (m *Manager) messageExistsBySourceID(messageSourceIDs []string, inboxID int
 		if err == sql.ErrNoRows {
 			return conversationID, errConversationNotFound
 		}
-		m.lo.Error("error fetching msg from DB", "error", err)
+		m.lo.Error("error fetching msg from DB", "category", dbutil.ErrorCategory(err))
 		return conversationID, err
 	}
 	return conversationID, nil
@@ -1655,7 +1639,7 @@ func (m *Manager) fetchMessageAttachments(messageID int) (attachment.Attachments
 func (m *Manager) attachAttachmentsToMessage(message *models.Message) error {
 	attachments, err := m.fetchMessageAttachments(message.ID)
 	if err != nil {
-		m.lo.Error("error fetching message attachments", "error", err)
+		m.lo.Error("error fetching message attachments", "category", dbutil.ErrorCategory(err))
 		return err
 	}
 
@@ -1696,7 +1680,7 @@ func (m *Manager) uploadThumbnailForMedia(media mmodels.Media, content []byte) e
 
 	// Upload the thumbnail
 	if _, _, err := m.mediaStore.Upload(thumbName, media.ContentType, thumbFile); err != nil {
-		m.lo.Error("error uploading thumbnail", "error", err)
+		m.lo.Error("error uploading thumbnail", "category", dbutil.ErrorCategory(err))
 		return fmt.Errorf("error uploading thumbnail: %w", err)
 	}
 	return nil
@@ -1738,10 +1722,10 @@ func (m *Manager) ProcessIncomingMessageHooks(conversationUUID string, isNewConv
 	// Reopen conversation if it's not Open.
 	systemUser, err := m.userStore.GetSystemUser()
 	if err != nil {
-		m.lo.Error("error fetching system user", "error", err)
+		m.lo.Error("error fetching system user", "category", dbutil.ErrorCategory(err))
 	} else {
 		if err := m.ReOpenConversation(conversationUUID, systemUser); err != nil {
-			m.lo.Error("error reopening conversation", "error", err)
+			m.lo.Error("error reopening conversation", "category", dbutil.ErrorCategory(err))
 		}
 	}
 
@@ -1749,7 +1733,7 @@ func (m *Manager) ProcessIncomingMessageHooks(conversationUUID string, isNewConv
 	// This cycle continues for next response time SLA metric.
 	conversation, err := m.GetConversation(0, conversationUUID, "")
 	if err != nil {
-		m.lo.Error("error fetching conversation for incoming message hooks", "conversation_uuid", conversationUUID, "error", err)
+		m.lo.Error("error fetching conversation for incoming message hooks", "category", dbutil.ErrorCategory(err))
 	} else {
 		// Re-check after reopening: a tag transition may have won the row lock.
 		spam, err := conversationHasSpam(m.db, conversationUUID)
@@ -1764,16 +1748,12 @@ func (m *Manager) ProcessIncomingMessageHooks(conversationUUID string, isNewConv
 		if serviceErr != nil {
 			m.lo.Error(
 				"failed to check service email address",
-				"email", conversation.Contact.Email.String,
-				"error", serviceErr,
-			)
+				"category", dbutil.ErrorCategory(serviceErr))
 		} else if isServiceMail && !isPersonalConversation(conversation.CustomAttributes) {
 			if err := m.syncServiceEmailTag(conversationUUID); err != nil {
 				m.lo.Error(
 					"failed to add service mail system tag",
-					"conversation_uuid", conversationUUID,
-					"error", err,
-				)
+					"category", dbutil.ErrorCategory(err))
 			}
 		}
 		// Trigger automations on incoming message event.
@@ -1783,7 +1763,7 @@ func (m *Manager) ProcessIncomingMessageHooks(conversationUUID string, isNewConv
 		if m.aiAgent != nil && conversation.AssignedUserID.Valid {
 			isServiceMail, serviceErr := m.IsServiceEmailAddress(conversation.Contact.Email.String)
 			if serviceErr != nil {
-				m.lo.Error("error checking service email address", "email", conversation.Contact.Email.String, "error", serviceErr)
+				m.lo.Error("error checking service email address", "category", dbutil.ErrorCategory(serviceErr))
 			} else if !isServiceMail {
 				m.aiAgent.HandleConversationEvent(conversation.ID, conversation.AssignedUserID.Int)
 			}
@@ -1794,7 +1774,7 @@ func (m *Manager) ProcessIncomingMessageHooks(conversationUUID string, isNewConv
 			return nil
 		}
 		if deadline, err := m.slaStore.CreateNextResponseSLAEvent(conversation.ID, conversation.AppliedSLAID.Int, conversation.SLAPolicyID.Int, conversation.AssignedTeamID.Int); err != nil && !errors.Is(err, sla.ErrUnmetSLAEventAlreadyExists) {
-			m.lo.Error("error creating next response SLA event", "conversation_id", conversation.ID, "error", err)
+			m.lo.Error("error creating next response SLA event", "conversation_id", conversation.ID, "category", dbutil.ErrorCategory(err))
 		} else if !deadline.IsZero() {
 			m.lo.Info("next response SLA event created for conversation", "conversation_id", conversation.ID, "deadline", deadline, "sla_policy_id", conversation.SLAPolicyID.Int)
 			m.BroadcastConversationUpdate(conversationUUID, map[string]any{
@@ -1866,7 +1846,7 @@ func (m *Manager) findExistingMedia(rawContentID, conversationUUID string) (stri
 	}
 	exists, mediaUUID, err := m.mediaStore.ContentIDExists(storedCID, conversationUUID)
 	if err != nil {
-		m.lo.Error("error checking media existence by content ID", "content_id", storedCID, "error", err)
+		m.lo.Error("error checking media existence by content ID", "category", dbutil.ErrorCategory(err))
 	}
 	return storedCID, exists, mediaUUID
 }
@@ -1883,7 +1863,7 @@ func (m *Manager) emailFromAddress(inb inbox.Inbox, message models.Message) stri
 
 	agent, err := m.userStore.GetAgentCachedOrLoad(message.SenderID)
 	if err != nil {
-		m.lo.Error("error fetching agent for from name template", "error", err, "sender_id", message.SenderID)
+		m.lo.Error("error fetching agent for from name template", "category", dbutil.ErrorCategory(err), "sender_id", message.SenderID)
 		return from
 	}
 	if agent.IsSystemUser() {
@@ -1892,7 +1872,7 @@ func (m *Manager) emailFromAddress(inb inbox.Inbox, message models.Message) stri
 
 	addr, err := mail.ParseAddress(from)
 	if err != nil {
-		m.lo.Error("error parsing inbox from address for name template", "error", err, "from", from)
+		m.lo.Error("error parsing inbox from address for name template", "category", dbutil.ErrorCategory(err))
 		return from
 	}
 
@@ -1909,13 +1889,13 @@ func (m *Manager) emailFromAddress(inb inbox.Inbox, message models.Message) stri
 
 	t, err := template.New("from").Parse(tpl)
 	if err != nil {
-		m.lo.Error("error parsing from name template", "error", err, "template", tpl)
+		m.lo.Error("error parsing from name template", "category", dbutil.ErrorCategory(err))
 		return from
 	}
 
 	var buf bytes.Buffer
 	if err := t.Execute(&buf, data); err != nil {
-		m.lo.Error("error executing from name template", "error", err, "template", tpl)
+		m.lo.Error("error executing from name template", "category", dbutil.ErrorCategory(err))
 		return from
 	}
 

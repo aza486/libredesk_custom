@@ -20,11 +20,119 @@ KNOWN_SKIPS = {
         "Optional private export comparison; required integration uses tracked SQL fixture.",
 }
 REGRESSION_FILES = (
+    "cmd/oidc_security_test.go",
+    "cmd/tag_security_test.go",
+    "cmd/agent_roles_test.go",
+    "internal/ai/toolstore_test.go",
+    "internal/ai/tools_security_test.go",
     "cmd/learning_resilience_test.go",
     "internal/ai/provider_errors_test.go",
     "internal/ai/openai_security_test.go",
     "internal/ai/provider_api_security_test.go",
+    "internal/ai/dynamic_model_test.go",
+    "internal/ai/index_security_test.go",
+    "internal/aiagent/recovery_security_test.go",
+    "internal/auth/security_test.go",
+    "internal/automation/validation_test.go",
+    "internal/automation/security_postgres_test.go",
+    "internal/business_hours/validation_test.go",
+    "internal/dbutil/security_test.go",
+    "internal/importer/security_test.go",
+    "internal/inbox/channel/email/security_test.go",
+    "internal/inbox/credential_security_test.go",
+    "internal/notification/logging_security_test.go",
+    "internal/oidc/security_test.go",
+    "internal/role/security_postgres_test.go",
+    "internal/role/validation_test.go",
+    "internal/setting/credential_security_test.go",
+    "internal/testutil/security_regressions_test.go",
+    "internal/user/agent_roles_test.go",
+    "internal/webhook/logging_security_test.go",
+    "cmd/contact_note_access_test.go",
+    "cmd/middleware_security_test.go",
+    "internal/media/logging_security_test.go",
+    "internal/template/logging_security_test.go",
+    "internal/context_link/security_test.go",
+    "internal/conversation/logging_security_test.go",
+    "cmd/security_validators_test.go",
 )
+REVIEWED_GENERAL = {'cmd/learning_resilience_test.go': ['TestLearningStartupWithUnavailableSeparatePools',
+                                     'TestLearningLocalInvalidConfigurationStillFailsClosed',
+                                     'TestLearningAvailabilityLogsWhitelistStatesAndServices',
+                                     'TestLearningPublisherConstructionFailureClosesLearningPool'],
+ 'internal/ai/provider_errors_test.go': ['TestProviderErrorSafeIdentity',
+                                         'TestProviderTransportErrorSafeIdentity'],
+ 'internal/ai/openai_security_test.go': ['TestProviderHTTPFailuresDoNotLeak',
+                                         'TestProviderInvalidResponsesDoNotLeak',
+                                         'TestProviderRetryAndAdaptationRemainBounded',
+                                         'TestProviderTransportAndCancellationDoNotLeak',
+                                         'TestProviderSuccessAndLocalFailures',
+                                         'TestProviderRequestEncodingAndEmbeddingSuccess'],
+ 'internal/ai/provider_api_security_test.go': ['TestProviderAPIErrorsDoNotLeak',
+                                               'TestProviderAgentLogsDoNotLeak'],
+ 'internal/ai/dynamic_model_test.go': ['TestDynamicCompletionModelAndParameters',
+                                       'TestCompletionRequiresConfiguredModelWithoutNetwork',
+                                       'TestInvalidModelAndExplicitReasoningDoNotFallback',
+                                       'TestNoHardcodedCompletionModelInBackend',
+                                       'TestDynamicProviderPersistenceAndConcurrency'],
+ 'internal/ai/index_security_test.go': ['TestIndexFailuresKeepIdentityButNotPrivateDiagnostics'],
+ 'internal/aiagent/recovery_security_test.go': ['TestWorkerPanicDiagnosticsAndLifecycle'],
+ 'internal/auth/security_test.go': ['TestOIDCDiagnosticsExcludeProviderData'],
+ 'internal/automation/validation_test.go': ['TestAutomationWholeRecordValidation',
+                                            'TestAutomationEvaluationLogsExcludeContent',
+                                            'TestAutomationUIGroupValidation',
+                                            'TestAutomationUIGroupEvaluation',
+                                            'TestBestEffortActionFailureContinuesWithoutRetry'],
+ 'internal/automation/security_postgres_test.go': ['TestSecurityPostgresAutomationWrites',
+                                                   'TestSecurityPostgresAutomationNullDescription'],
+ 'internal/business_hours/validation_test.go': ['TestBusinessHoursValidation'],
+ 'internal/dbutil/security_test.go': ['TestSafeDatabaseDiagnosticSinks'],
+ 'internal/importer/security_test.go': ['TestImportFailureAndPanicArePrivateInLogsAndStatus',
+                                        'TestImporterCloseWaitsAndRejectsLateJobs'],
+ 'internal/inbox/channel/email/security_test.go': ['TestMailRequiredCredentialsFailBeforeTransport',
+                                                   'TestMailTransportErrorsExcludePrivateServerResponses'],
+ 'internal/inbox/credential_security_test.go': ['TestCredentialDecryptionNeverBecomesUnauthenticated',
+                                                'TestInboxAuthenticationSecretCannotRemainCiphertext'],
+ 'internal/notification/logging_security_test.go': ['TestNotificationWorkerDiagnosticsExcludeContent'],
+ 'internal/oidc/security_test.go': ['TestOIDCCredentialDecryptionIsAtomic'],
+ 'internal/role/security_postgres_test.go': ['TestSecurityPostgresRoleWritesAreAtomic'],
+ 'internal/role/validation_test.go': ['TestRoleValidationRejectsWholePermissionSetBeforeWrite'],
+ 'internal/setting/credential_security_test.go': ['TestSettingCredentialFailureDoesNotReturnCiphertext'],
+ 'internal/testutil/security_regressions_test.go': ['TestSecurityPostgresHistoricalValidation'],
+ 'internal/user/agent_roles_test.go': ['TestAgentRoleValidationCreateAndUpdate',
+                                       'TestAgentRoleValidationRollsBackOnFailure'],
+ 'internal/webhook/logging_security_test.go': ['TestWebhookDiagnosticsExcludePayloadHeadersURLsAndBodies',
+                                               'TestWebhookCorruptSigningSecretBlocksDeliverySet'],
+ 'cmd/contact_note_access_test.go': ['TestContactNoteAccessDenialDoesNotPersist',
+                                     'TestIdempotentDeleteDenialPreservesState'],
+ 'cmd/middleware_security_test.go': ['TestCSRFDenialDoesNotLogTokenValues'],
+ 'internal/media/logging_security_test.go': ['TestStorageDiagnosticsExcludePrivateErrorsAndFilename',
+                                             'TestMediaDatabaseFailuresArePrivateAtReturnAndLogSinks'],
+ 'internal/template/logging_security_test.go': ['TestRenderErrorsExcludePrivateContent'],
+ 'internal/context_link/security_test.go': ['TestCorruptContextLinkBatchFailsClosed',
+                                            'TestCorruptContextLinkUpdateFailsBeforeDatabaseWrite'],
+ 'internal/conversation/logging_security_test.go': ['TestActionDiagnosticsExcludeUntrustedTypeAndValues',
+                                                    'TestMessageDriverDiagnosticsExcludePrivateDetails'],
+ 'cmd/security_validators_test.go': ['TestSecurityRequestEnums'],
+ 'internal/ai/tools_security_test.go': ['TestCustomToolAuthFailsBeforeTransport',
+                                        'TestCustomToolSuccessfulContracts',
+                                        'TestCustomToolHTTPFailuresDoNotReachModel',
+                                        'TestCustomToolTransportAndReadFailures',
+                                        'TestCustomToolLocalFailuresAndLimits',
+                                        'TestPrepareToolAuthRejectsMalformedConfiguration',
+                                        'TestCustomToolAgentLoopDoesNotForwardFailureBody'],
+ 'internal/ai/toolstore_test.go': ['TestValidateToolInput',
+                                   'TestPrepareToolAuthNewTool',
+                                   'TestPrepareToolAuthEditKeepsDummyChangesOther',
+                                   'TestPrepareToolAuthEditRemovesHeader',
+                                   'TestMaskToolAuthMasksAllHeaders'],
+ 'cmd/agent_roles_test.go': ['TestAgentRequestsRejectEmptyRolesBeforeMutation'],
+ 'cmd/tag_security_test.go': ['TestSystemTagSecurityHTTPAssignments',
+                              'TestSystemTagSecurityHTTPDefinitionsAndImport',
+                              'TestSystemTagSecurityHTTPAIAndPrivateAccess',
+                              'TestSystemTagSecurityRoleGrantHTTP'],
+ 'cmd/oidc_security_test.go': ['TestOIDCBlankNameRejectedBeforeDiscoveryAndPersistence']}
+
 RACE_FILES = (
     "internal/learning/availability_test.go",
     "internal/learning/lifecycle_test.go",
@@ -43,6 +151,8 @@ def required_tests(suite):
         names = re.findall(r"^func (Test\w+)\(", path.read_text(), re.MULTILINE)
         if not names and suite != "learning":
             raise ValueError("Mandatory regression source contains no test functions")
+        if suite == "general" and not set(REVIEWED_GENERAL[path.relative_to(ROOT).as_posix()]).issubset(names):
+            raise ValueError("Missing reviewed security regression identity")
         package = MODULE + "/" + path.parent.relative_to(ROOT).as_posix()
         required.update((package, name) for name in names)
     if not required:
@@ -71,8 +181,11 @@ def summarize(suite, path):
                     errors.append("Unexpected skipped test")
     if not package_results or any(status == "fail" for status in package_results.values()):
         errors.append("Failed package or missing package completion")
-    if started - results.keys():
+    if started - results.keys() or results.keys() - started:
         errors.append("Incomplete test stream")
+    tested_packages = {key[0] for key in started | results.keys()}
+    if any(package_results.get(package) not in ("pass", "fail") for package in tested_packages):
+        errors.append("Missing tested package completion")
     if any(status == "fail" for status in results.values()):
         errors.append("Failed test")
     if any(results.get(key) != "pass" for key in required):

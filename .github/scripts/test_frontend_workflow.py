@@ -101,5 +101,20 @@ class RuntimeWorkflowContracts(unittest.TestCase):
         self.assertTrue("-p 'test_*.py'" in smoke)
 
 
+class CypressEnvironmentContracts(unittest.TestCase):
+    def test_locked_cypress_uses_public_expose_and_async_secret_access(self):
+        root = WORKFLOW.parents[2]
+        config = (root / "frontend/cypress.config.js").read_text()
+        commands = (root / "frontend/cypress/support/commands.js").read_text()
+        self.assertIn("allowCypressEnv: false", config)
+        public = config.split("expose:", 1)[1].split("},", 1)[0]
+        self.assertNotIn("PASSWORD", public)
+        self.assertNotIn("TOKEN", public)
+        self.assertIn("cy.env(['SYSTEM_PASSWORD'], { log: false })", commands)
+        self.assertIn(".type(password, { log: false })", commands)
+        for path in (root / "frontend/cypress").rglob("*.js"):
+            self.assertNotIn("Cypress.env(", path.read_text(), str(path))
+
+
 if __name__ == "__main__":
     unittest.main()

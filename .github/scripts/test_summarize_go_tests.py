@@ -42,7 +42,7 @@ class GoResultGateTests(unittest.TestCase):
 
     def test_optional_private_export_skip_remains(self):
         self.assertIn(EXPORT, gate.KNOWN_SKIPS)
-        events = self.completed() + [event("skip", EXPORT), {"Action": "pass", "Package": EXPORT[0]}]
+        events = self.completed() + [event("run", EXPORT), event("skip", EXPORT), {"Action": "pass", "Package": EXPORT[0]}]
         self.assertFalse(self.run_stream(events)[0])
 
     def test_unknown_skip_or_missing_regression_fails(self):
@@ -53,6 +53,20 @@ class GoResultGateTests(unittest.TestCase):
         failed, output = self.run_stream(self.completed() + [{"Action": "output", "Package": ROLE[0], "Output": "SYNTHETIC_PRIVATE_LOG"}])
         self.assertFalse(failed)
         self.assertNotIn("SYNTHETIC_PRIVATE_LOG", output)
+
+    def test_reviewed_security_test_cannot_be_removed_from_source(self):
+        with patch.object(gate.Path, "read_text", return_value="func TestSyntheticReplacement(t *testing.T) {}"):
+            with self.assertRaises(ValueError):
+                gate.required_tests("general")
+
+    def test_started_without_completion_or_failed_package_fails(self):
+        self.assertTrue(self.run_stream([event("run", ROLE), {"Action": "pass", "Package": ROLE[0]}])[0])
+        self.assertTrue(self.run_stream([event("run", ROLE), event("pass", ROLE), {"Action": "fail", "Package": ROLE[0]}])[0])
+
+    def test_test_results_without_start_or_package_completion_fail(self):
+        self.assertTrue(self.run_stream([event("pass", ROLE), {"Action": "pass", "Package": ROLE[0]}])[0])
+        other = (gate.MODULE + "/synthetic", "TestSynthetic")
+        self.assertTrue(self.run_stream(self.completed() + [event("run", other), event("pass", other)])[0])
 
 
 if __name__ == "__main__":

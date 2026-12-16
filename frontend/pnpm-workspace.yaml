@@ -29,3 +29,10 @@ overrides:
   'postcss-selector-parser@6': 6.1.6
   'immutable@5': 5.1.10
   'source-map-js@1': 1.2.2
+
+  'cross-spawn@7': 7.1.1
+  'ws@7': 7.5.14
+  # Neither app nor Cypress uses Stylus; remove only Vite 7's optional peer.
+  'vite@7>stylus': '-'
+  # Compatible security fix for semver 7 range parsing.
+  'semver@7': 7.8.6

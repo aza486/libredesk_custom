@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/abhinavxd/libredesk/internal/dbutil"
 	"net/http"
 	"strconv"
 	"strings"
@@ -49,7 +50,7 @@ func authenticateUser(r *fastglue.Request, app *App) (models.User, error) {
 
 		// Match CSRF token from cookie and header.
 		if cookieToken == "" || hdrToken == "" || cookieToken != hdrToken {
-			app.lo.Error("csrf token mismatch", "method", method, "cookie_token", cookieToken, "header_token", hdrToken)
+			app.lo.Error("csrf token mismatch", "method", method)
 			return user, envelope.NewError(envelope.PermissionError, app.i18n.T("auth.csrfTokenMismatch"), nil)
 		}
 	}
@@ -58,7 +59,7 @@ func authenticateUser(r *fastglue.Request, app *App) (models.User, error) {
 	sessUser, err := app.auth.ValidateSession(r)
 	if err != nil || sessUser.ID <= 0 {
 		if err != nil && err != simplesessions.ErrInvalidSession {
-			app.lo.Error("error validating session", "error", err)
+			app.lo.Error("error validating session", "category", dbutil.ErrorCategory(err))
 		}
 		return user, envelope.NewError(envelope.GeneralError, app.i18n.T("auth.invalidOrExpiredSession"), nil)
 	}
@@ -72,7 +73,7 @@ func authenticateUser(r *fastglue.Request, app *App) (models.User, error) {
 	// Destroy session if user is disabled.
 	if !user.Enabled {
 		if err := app.auth.DestroySession(r); err != nil {
-			app.lo.Error("error destroying session", "error", err)
+			app.lo.Error("error destroying session", "category", dbutil.ErrorCategory(err))
 		}
 		return user, envelope.NewError(envelope.PermissionError, app.i18n.T("user.accountDisabled"), nil)
 	}
@@ -163,7 +164,7 @@ func perm(handler fastglue.FastRequestHandler, perm string) fastglue.FastRequest
 		object, action := parts[0], parts[1]
 		ok, err := app.authz.Enforce(user, object, action)
 		if err != nil {
-			app.lo.Error("error checking permission", "error", err)
+			app.lo.Error("error checking permission", "category", dbutil.ErrorCategory(err))
 			return r.SendErrorEnvelope(http.StatusInternalServerError, app.i18n.T("globals.messages.somethingWentWrong"), nil, envelope.GeneralError)
 		}
 		if !ok {
@@ -192,11 +193,11 @@ func authPage(handler fastglue.FastRequestHandler) fastglue.FastRequestHandler {
 		if err != nil {
 			// Session is not valid, destroy it and redirect to login.
 			if err != simplesessions.ErrInvalidSession {
-				app.lo.Error("error validating session", "error", err)
+				app.lo.Error("error validating session", "category", dbutil.ErrorCategory(err))
 				return r.SendErrorEnvelope(http.StatusUnauthorized, app.i18n.T("globals.messages.somethingWentWrong"), nil, envelope.GeneralError)
 			}
 			if err := app.auth.DestroySession(r); err != nil {
-				app.lo.Error("error destroying session", "error", err)
+				app.lo.Error("error destroying session", "category", dbutil.ErrorCategory(err))
 			}
 		}
 
@@ -223,7 +224,7 @@ func notAuthPage(handler fastglue.FastRequestHandler) fastglue.FastRequestHandle
 		// Validate session.
 		user, err := app.auth.ValidateSession(r)
 		if err != nil {
-			app.lo.Error("error validating session", "error", err)
+			app.lo.Error("error validating session", "category", dbutil.ErrorCategory(err))
 			return r.SendErrorEnvelope(http.StatusUnauthorized, app.i18n.T("auth.invalidOrExpiredSessionClearCookie"), nil, envelope.GeneralError)
 		}
 

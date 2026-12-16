@@ -30,6 +30,7 @@ type Importer struct {
 	wg     sync.WaitGroup
 	ctx    context.Context
 	cancel context.CancelFunc
+	closed bool
 }
 
 // Opts contains options for initializing the Importer.
@@ -56,6 +57,10 @@ func New(opts Opts) *Importer {
 // Submit submits a new import job for execution.
 func (i *Importer) Submit(namespace string, fn func() error) error {
 	i.mu.Lock()
+	if i.closed {
+		i.mu.Unlock()
+		return envelope.NewError(envelope.ConflictError, "Importer is shutting down", nil)
+	}
 
 	if status, exists := i.jobs[namespace]; exists && status.Running {
 		i.mu.Unlock()
@@ -69,11 +74,13 @@ func (i *Importer) Submit(namespace string, fn func() error) error {
 		StartedAt: time.Now(),
 	}
 	i.jobs[namespace] = status
+	i.wg.Add(1)
 	i.mu.Unlock()
 
 	i.lo.Info("starting import job", "namespace", namespace)
 
 	go func() {
+		defer i.wg.Done()
 		defer func() {
 			// Recover from panics
 			if r := recover(); r != nil {
@@ -87,10 +94,11 @@ func (i *Importer) Submit(namespace string, fn func() error) error {
 			i.mu.Lock()
 			status.Running = false
 			status.EndedAt = time.Now()
+			total, success, failures := status.Total, status.Success, status.Errors
 			i.mu.Unlock()
 
 			i.lo.Info("import job completed", "namespace", namespace,
-				"total", status.Total, "success", status.Success, "errors", status.Errors)
+				"total", total, "success", success, "errors", failures)
 		}()
 
 		if err := fn(); err != nil {
@@ -151,6 +159,9 @@ func (i *Importer) UpdateCounts(namespace string, total, success, errors int) {
 
 // Close gracefully shuts down the importer.
 func (i *Importer) Close() {
+	i.mu.Lock()
+	i.closed = true
+	i.mu.Unlock()
 	i.cancel()
 	i.wg.Wait()
 }

@@ -28,25 +28,27 @@
 // the backend sets on login) across specs so subsequent writes don't 403.
 Cypress.Commands.add('login', () => {
   const email = 'System'
-  const password = Cypress.env('SYSTEM_PASSWORD') || 'StrongPass!123'
-  cy.session(
-    'system-agent',
-    () => {
-      cy.visit('/')
-      cy.get('#email').clear()
-      cy.get('#email').type(email)
-      cy.get('#password').clear()
-      cy.get('#password').type(password, { log: false })
-      cy.contains('button', 'Sign in').click()
-      cy.url().should('include', '/inboxes')
-    },
-    {
-      cacheAcrossSpecs: true,
-      validate() {
-        cy.request('/api/v1/agents/me').its('status').should('eq', 200)
+  return cy.env(['SYSTEM_PASSWORD'], { log: false }).then(({ SYSTEM_PASSWORD }) => {
+    const password = SYSTEM_PASSWORD || 'StrongPass!123'
+    cy.session(
+      'system-agent',
+      () => {
+        cy.visit('/')
+        cy.get('#email').clear()
+        cy.get('#email').type(email)
+        cy.get('#password').clear()
+        cy.get('#password').type(password, { log: false })
+        cy.contains('button', 'Sign in').click()
+        cy.url().should('include', '/inboxes')
+      },
+      {
+        cacheAcrossSpecs: true,
+        validate() {
+          cy.request('/api/v1/agents/me').its('status').should('eq', 200)
+        }
       }
-    }
-  )
+    )
+  })
 })
 
 // Pick an option from a shadcn/radix Select by the label currently on its trigger.

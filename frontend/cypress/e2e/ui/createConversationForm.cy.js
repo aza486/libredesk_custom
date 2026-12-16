@@ -14,8 +14,8 @@ describe('Create conversation dialog', () => {
   const subject = `Create conv subject ${stamp}`
   const body = `Create conv body ${stamp}`
 
-  const smtpHost = Cypress.env('SMTP_HOST') || '127.0.0.1'
-  const smtpPort = Number(Cypress.env('SMTP_PORT') || 1025)
+  const smtpHost = Cypress.expose('SMTP_HOST') || '127.0.0.1'
+  const smtpPort = Number(Cypress.expose('SMTP_PORT') || 1025)
 
   let inboxID
 
@@ -226,14 +226,24 @@ describe('Create conversation dialog', () => {
       submit()
 
       cy.wait('@internalCreate').then(({ request }) => {
-        for (const field of ['inbox_id', 'contact_email', 'first_name', 'last_name', 'external_user_id']) {
+        for (const field of [
+          'inbox_id',
+          'contact_email',
+          'first_name',
+          'last_name',
+          'external_user_id'
+        ]) {
           expect(request.body).not.to.have.property(field)
         }
         expect(request.body.custom_attributes).to.deep.eq({ private: true, internal: true })
         expect(request.body.subject).to.eq(`[INTERN] ${subject}`)
-        expect(request.body[recipient === 'team' ? 'team_id' : 'agent_id']).to.be.a('number').and.be.greaterThan(0)
+        expect(request.body[recipient === 'team' ? 'team_id' : 'agent_id'])
+          .to.be.a('number')
+          .and.be.greaterThan(0)
       })
-      cy.contains('[data-sonner-toast]', 'Internal ticket inbox is not configured').should('be.visible')
+      cy.contains('[data-sonner-toast]', 'Internal ticket inbox is not configured').should(
+        'be.visible'
+      )
       cy.get('[role="dialog"]').should('be.visible')
       expectUnchangedConversationCount()
     })

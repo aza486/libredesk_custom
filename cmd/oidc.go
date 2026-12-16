@@ -2,6 +2,7 @@ package main
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/abhinavxd/libredesk/internal/envelope"
 	"github.com/abhinavxd/libredesk/internal/oidc/models"
@@ -48,6 +49,10 @@ func handleCreateOIDC(r *fastglue.Request) error {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), nil, envelope.GeneralError)
 	}
 
+	if strings.TrimSpace(req.Name) == "" {
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "OIDC provider name is required", nil, envelope.InputError)
+	}
+
 	// Test OIDC provider URL by performing a discovery.
 	if err := app.auth.TestProvider(req.ProviderURL); err != nil {
 		return sendErrorEnvelope(r, err)
@@ -83,6 +88,10 @@ func handleUpdateOIDC(r *fastglue.Request) error {
 
 	if err := r.Decode(&req, "json"); err != nil {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("errors.parsingRequest"), nil, envelope.GeneralError)
+	}
+
+	if strings.TrimSpace(req.Name) == "" {
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "OIDC provider name is required", nil, envelope.InputError)
 	}
 
 	// Test OIDC provider URL by performing a discovery.

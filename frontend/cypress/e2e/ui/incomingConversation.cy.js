@@ -14,8 +14,8 @@ describe('Incoming conversation', () => {
   const secondInbound = `Second inbound message ${stamp}`
   const replyBody = `Agent reply ${stamp}`
 
-  const smtpHost = Cypress.env('SMTP_HOST') || '127.0.0.1'
-  const smtpPort = Number(Cypress.env('SMTP_PORT') || 1025)
+  const smtpHost = Cypress.expose('SMTP_HOST') || '127.0.0.1'
+  const smtpPort = Number(Cypress.expose('SMTP_PORT') || 1025)
 
   let conversationUuid
   let foreignUuid

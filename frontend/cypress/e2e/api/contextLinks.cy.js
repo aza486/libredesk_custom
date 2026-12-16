@@ -211,11 +211,16 @@ describe('API: context links', () => {
     })
   })
 
-  // Deleting a missing context link returns 200, skipped until the API settles on 404 vs 200.
-  it.skip('404s when deleting a context link that does not exist', () => {
-    cy.api('DELETE', '/api/v1/context-links/99999999', null, { failOnStatusCode: false })
-      .its('status')
-      .should('eq', 404)
+  // Missing-resource DELETE is deliberately idempotent and must not mutate survivors.
+  it('succeeds idempotently when deleting a missing context link', () => {
+    cy.api('GET', '/api/v1/context-links').then(({ body: before }) => {
+      cy.api('DELETE', '/api/v1/context-links/99999999', null, { failOnStatusCode: false })
+        .its('status')
+        .should('eq', 200)
+      cy.api('GET', '/api/v1/context-links').then(({ body: after }) => {
+        expect(after.data).to.deep.eq(before.data)
+      })
+    })
   })
 
   it('deletes the context link', () => {

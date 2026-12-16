@@ -44,7 +44,7 @@ describe('API: contacts', () => {
         smtp: [
           {
             host: '127.0.0.1',
-            port: Number(Cypress.env('SMTP_PORT') || 1025),
+            port: Number(Cypress.expose('SMTP_PORT') || 1025),
             username: '',
             password: '',
             auth_protocol: 'none',

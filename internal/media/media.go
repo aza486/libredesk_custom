@@ -134,18 +134,18 @@ func (m *Manager) UploadAndInsert(srcFilename, contentType, contentID string, mo
 // Upload saves the media file to the storage backend - returns the generated filename and content type (after detection).
 func (m *Manager) Upload(fileName, contentType string, content io.ReadSeeker) (string, string, error) {
 	// On store file is named by UUID to avoid collisions and the actual filename is stored in DB.
-	m.lo.Debug("detecting content type for file before upload", "uuid", fileName, "source_content_type", contentType)
+	m.lo.Debug("detecting content type for file before upload")
 
 	// Detect content type and override if needed.
 	contentType, err := m.detectContentType(contentType, content)
 	if err != nil {
-		m.lo.Error("error detecting content type", "error", err, "file_name", fileName, "content_type", contentType, "store", m.store.Name())
+		m.lo.Error("error detecting content type", "category", dbutil.ErrorCategory(err))
 		return "", "", err
 	}
 
 	fName, err := m.store.Put(fileName, contentType, content)
 	if err != nil {
-		m.lo.Error("error uploading media to store", "error", err, "file_name", fileName, "content_type", contentType, "store", m.store.Name())
+		m.lo.Error("error uploading media to store", "category", dbutil.ErrorCategory(err))
 		return "", "", envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.errorUploadingFile"), nil)
 	}
 	return fName, contentType, nil
@@ -155,7 +155,7 @@ func (m *Manager) Upload(fileName, contentType string, content io.ReadSeeker) (s
 func (m *Manager) Insert(disposition null.String, fileName, contentType, contentID string, modelType null.String, uuid string, modelID null.Int, fileSize int, meta []byte, private bool) (models.Media, error) {
 	var id int
 	if err := m.queries.Insert.QueryRow(m.store.Name(), fileName, contentType, fileSize, meta, modelID, modelType, disposition, contentID, uuid, private).Scan(&id); err != nil {
-		m.lo.Error("error inserting media", "error", err, "file_name", fileName, "content_type", contentType, "store", m.store.Name())
+		m.lo.Error("error inserting media", "category", dbutil.ErrorCategory(err))
 		return models.Media{}, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return m.Get(id, "")
@@ -181,7 +181,7 @@ func (m *Manager) Get(id int, uuid string) (models.Media, error) {
 		if err == sql.ErrNoRows {
 			return media, envelope.NewError(envelope.NotFoundError, m.i18n.T("validation.notFoundMedia"), nil)
 		}
-		m.lo.Error("error fetching media", "error", err)
+		m.lo.Error("error fetching media", "category", dbutil.ErrorCategory(err))
 		return media, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	if media.Private {
@@ -204,12 +204,12 @@ func (m *Manager) LinkHelpArticleMedia(articleID int, content string) error {
 		uuids = append(uuids, match[1])
 	}
 	if _, err := m.queries.LinkHelpArticleMedia.Exec(articleID, pq.Array(uuids)); err != nil {
-		m.lo.Error("error linking help article media", "article_id", articleID, "error", err)
-		return fmt.Errorf("linking help article media: %w", err)
+		m.lo.Error("error linking help article media", "article_id", articleID, "category", dbutil.ErrorCategory(err))
+		return fmt.Errorf("linking help article media: %s", dbutil.ErrorCategory(err))
 	}
 	if _, err := m.queries.UnlinkHelpArticleMedia.Exec(articleID, pq.Array(uuids)); err != nil {
-		m.lo.Error("error unlinking help article media", "article_id", articleID, "error", err)
-		return fmt.Errorf("unlinking help article media: %w", err)
+		m.lo.Error("error unlinking help article media", "article_id", articleID, "category", dbutil.ErrorCategory(err))
+		return fmt.Errorf("unlinking help article media: %s", dbutil.ErrorCategory(err))
 	}
 	return nil
 }
@@ -224,8 +224,8 @@ func (m *Manager) ContentIDExists(contentID, conversationUUID string) (bool, str
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, "", nil
 		}
-		m.lo.Error("error checking if content_id exists", "error", err)
-		return false, "", fmt.Errorf("checking if content_id exists: %w", err)
+		m.lo.Error("error checking if content_id exists", "category", dbutil.ErrorCategory(err))
+		return false, "", fmt.Errorf("checking if content_id exists: %s", dbutil.ErrorCategory(err))
 	}
 	return true, uuid, nil
 }
@@ -237,8 +237,8 @@ func (m *Manager) GetByContentIDs(contentIDs []string, conversationUUID string) 
 		return out, nil
 	}
 	if err := m.queries.GetByContentIDs.Select(&out, pq.Array(contentIDs), conversationUUID); err != nil {
-		m.lo.Error("error fetching media by content_ids", "error", err)
-		return nil, fmt.Errorf("fetching media by content_ids: %w", err)
+		m.lo.Error("error fetching media by content_ids", "category", dbutil.ErrorCategory(err))
+		return nil, fmt.Errorf("fetching media by content_ids: %s", dbutil.ErrorCategory(err))
 	}
 	return out, nil
 }
@@ -250,7 +250,7 @@ func (m *Manager) GetDraftInlineMedia(uuid string, conversationID int) (models.M
 		if err == sql.ErrNoRows {
 			return media, envelope.NewError(envelope.NotFoundError, m.i18n.T("validation.notFoundMedia"), nil)
 		}
-		m.lo.Error("error fetching draft inline media", "uuid", uuid, "error", err)
+		m.lo.Error("error fetching draft inline media", "category", dbutil.ErrorCategory(err))
 		return media, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return media, nil
@@ -361,8 +361,8 @@ func (m *Manager) LinkMessageMediaTx(tx *sqlx.Tx, messageID int, media []models.
 		}
 	}
 	if _, err := tx.Stmtx(m.queries.LinkMessageMedia).Exec(messageID, pq.Array(ids), pq.Array(inlineUUIDs)); err != nil {
-		m.lo.Error("error linking media to message", "message_id", messageID, "error", err)
-		return fmt.Errorf("linking media to message:%d: %w", messageID, err)
+		m.lo.Error("error linking media to message", "message_id", messageID, "category", dbutil.ErrorCategory(err))
+		return fmt.Errorf("linking media to message:%d: %s", messageID, dbutil.ErrorCategory(err))
 	}
 	return nil
 }
@@ -371,8 +371,8 @@ func (m *Manager) LinkMessageMediaTx(tx *sqlx.Tx, messageID int, media []models.
 func (m *Manager) GetByModel(modelID int, model string) ([]models.Media, error) {
 	var media = make([]models.Media, 0)
 	if err := m.queries.GetByModel.Select(&media, model, modelID); err != nil {
-		m.lo.Error("error getting model media", "model", model, "model_id", modelID, "error", err)
-		return nil, fmt.Errorf("fetching media for model:%s model_id:%d: %w", model, modelID, err)
+		m.lo.Error("error getting model media", "model_id", modelID, "category", dbutil.ErrorCategory(err))
+		return nil, fmt.Errorf("fetching media for model id:%d: %s", modelID, dbutil.ErrorCategory(err))
 	}
 	return media, nil
 }
@@ -385,7 +385,7 @@ func (m *Manager) Delete(name string) error {
 		}
 	}
 	if err := m.store.Delete(name); err != nil {
-		m.lo.Error("error deleting media from store", "error", err)
+		m.lo.Error("error deleting media from store", "category", dbutil.ErrorCategory(err))
 		// If the file does not exist, ignore the error.
 		if !errors.Is(err, os.ErrNotExist) {
 			return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
@@ -399,7 +399,7 @@ func (m *Manager) Delete(name string) error {
 
 	// Delete the media record from the database.
 	if _, err := m.queries.Delete.Exec(name); err != nil {
-		m.lo.Error("error deleting media from db", "error", err)
+		m.lo.Error("error deleting media from db", "category", dbutil.ErrorCategory(err))
 		return envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
 	return nil
@@ -429,7 +429,7 @@ func (m *Manager) deleteUnlinked() {
 	defer m.sweepTemplateMedia()
 	for _, stmt := range []*sqlx.Stmt{m.queries.GetUnlinkedMessageMedia, m.queries.GetUnlinkedHelpArticleMedia} {
 		if err := m.deleteUnlinkedRows(stmt); err != nil {
-			m.lo.Error("error deleting unlinked media", "error", err)
+			m.lo.Error("error deleting unlinked media", "category", dbutil.ErrorCategory(err))
 		}
 	}
 }
@@ -438,13 +438,13 @@ func (m *Manager) deleteUnlinked() {
 func (m *Manager) deleteUnlinkedRows(stmt *sqlx.Stmt) error {
 	var media []models.Media
 	if err := stmt.Select(&media); err != nil {
-		m.lo.Error("error fetching unlinked media", "error", err)
+		m.lo.Error("error fetching unlinked media", "category", dbutil.ErrorCategory(err))
 		return err
 	}
 	for _, mm := range media {
 		m.lo.Info("deleting unlinked media", "media_id", mm.ID, "uuid", mm.UUID, "filename", mm.Filename, "model_type", mm.Model.String, "model_id", mm.ModelID.Int)
 		if err := m.Delete(mm.UUID); err != nil {
-			m.lo.Error("error deleting unlinked media", "media_id", mm.ID, "model_type", mm.Model.String, "model_id", mm.ModelID.Int, "error", err)
+			m.lo.Error("error deleting unlinked media", "media_id", mm.ID, "model_type", mm.Model.String, "model_id", mm.ModelID.Int, "category", dbutil.ErrorCategory(err))
 			continue
 		}
 
@@ -452,7 +452,7 @@ func (m *Manager) deleteUnlinkedRows(stmt *sqlx.Stmt) error {
 		if strings.HasPrefix(mm.ContentType, "image/") {
 			thumbUUID := image.ThumbPrefix + mm.UUID
 			if err := m.Delete(thumbUUID); err != nil {
-				m.lo.Error("error deleting thumbnail for unlinked media", "media_id", mm.ID, "thumb_uuid", thumbUUID, "error", err)
+				m.lo.Error("error deleting thumbnail for unlinked media", "media_id", mm.ID, "thumb_uuid", thumbUUID, "category", dbutil.ErrorCategory(err))
 			}
 		}
 	}
@@ -478,7 +478,7 @@ func (m *Manager) detectContentType(sourceContentType string, content io.ReadSee
 	if sourceContentType != "application/octet-stream" &&
 		sourceContentType != "application/data" &&
 		sourceContentType != "application/binary" {
-		m.lo.Debug("detected media content type from trusted source", "detected_type", sourceContentType)
+		m.lo.Debug("detected media content type from trusted source")
 		return sourceContentType, nil
 	}
 
@@ -494,7 +494,7 @@ func (m *Manager) detectContentType(sourceContentType string, content io.ReadSee
 	// stdlib defaults to application/octet-stream for unknown types.
 	if detected != "application/octet-stream" {
 		content.Seek(0, io.SeekStart)
-		m.lo.Debug("detected media content type using stdlib", "detected_type", detected, "source_type", sourceContentType)
+		m.lo.Debug("detected media content type using stdlib")
 		return detected, nil
 	}
 
@@ -502,13 +502,13 @@ func (m *Manager) detectContentType(sourceContentType string, content io.ReadSee
 	content.Seek(0, io.SeekStart)
 	mtype, err := mimetype.DetectReader(content)
 	if err != nil {
-		m.lo.Error("error detecting content type", "error", err)
+		m.lo.Error("error detecting content type", "category", dbutil.ErrorCategory(err))
 		content.Seek(0, io.SeekStart)
 		return sourceContentType, nil
 	}
 
 	detectedType := mtype.String()
-	m.lo.Debug("detected media content type using mimetype lib", "detected_type", detectedType, "source_type", sourceContentType)
+	m.lo.Debug("detected media content type using mimetype lib")
 
 	content.Seek(0, io.SeekStart)
 	return detectedType, nil

@@ -1,0 +1,83 @@
+name: Security CI
+'on':
+  push:
+    branches: [main, develop, 'feature/**', 'fix/**', 'hotfix/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '23 5 * * 1'
+permissions:
+  contents: read
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  scan:
+    name: Security / ${{ matrix.scanner }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        scanner: [gitleaks, govulncheck, pnpm]
+    env:
+      GOTOOLCHAIN: local
+      GOFLAGS: -mod=readonly
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      PYTHONDONTWRITEBYTECODE: '1'
+      SCAN_BASE: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - name: Checkout scan target including intermediate commits
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: source
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Checkout trusted control (PR base, never PR policy)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: trusted
+          persist-credentials: false
+      - name: Install exact project Go
+        if: matrix.scanner == 'govulncheck'
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: source/go.mod
+          check-latest: false
+          cache: false
+      - name: Install exact pnpm
+        if: matrix.scanner == 'pnpm'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.18.0
+          run_install: false
+      - name: Install exact project Node
+        if: matrix.scanner == 'pnpm'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: source/.node-version
+          check-latest: false
+          package-manager-cache: false
+      - name: Verify scanner/parser and policy regressions
+        run: python3 -m unittest discover -s trusted/.github/scripts -p test_security_gates.py
+      - name: Run trusted scanner and evaluate complete report
+        env:
+          SCANNER: ${{ matrix.scanner }}
+        run: |
+          args=("$SCANNER" --source "$GITHUB_WORKSPACE/source" --control "$GITHUB_WORKSPACE/trusted")
+          if [[ -n "$SCAN_BASE" ]]; then args+=(--base "$SCAN_BASE"); fi
+          python3 trusted/.github/scripts/security-gates.py "${args[@]}"
+  required:
+    name: Security / Required
+    needs: [scan]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require all three scanner jobs
+        env:
+          SCANNERS: ${{ needs.scan.result }}
+        run: test "$SCANNERS" = success

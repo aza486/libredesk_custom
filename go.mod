@@ -1,6 +1,6 @@
 module github.com/abhinavxd/libredesk
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/abhinavxd/ssrfguard v0.1.0
@@ -48,9 +48,9 @@ require (
 	github.com/zerodha/logf v0.5.5
 	github.com/zerodha/simplesessions/stores/redis/v3 v3.0.0
 	github.com/zerodha/simplesessions/v3 v3.0.0
-	golang.org/x/crypto v0.58.0
+	golang.org/x/crypto v0.60.0
 	golang.org/x/mod v0.43.0
-	golang.org/x/net v0.62.0
+	golang.org/x/net v0.64.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/text v0.44.0
 )

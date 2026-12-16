@@ -1,5 +1,5 @@
 {
-  "baselineCommit": "636ac894fc630f83e73b29d0bee3c1593e61c966",
+  "baselineCommit": "be6b6b9b7bfa9a6066657fee0d5ffafcf4797869",
   "locales": [
     "da-DK.json",
     "de-DE.json",
@@ -43,6 +43,7 @@
       "frontend/apps/main/src/composables/useReplySignature.test.js",
       "frontend/apps/main/src/composables/useVoiceInput.test.js",
       "frontend/apps/main/src/features/admin/agents/schema.test.js",
+      "frontend/apps/main/src/features/admin/ai/ProviderForm.test.js",
       "frontend/apps/main/src/features/admin/automation/formSchema.test.js",
       "frontend/apps/main/src/features/admin/business-hours/formSchema.test.js",
       "frontend/apps/main/src/features/admin/context-links/formSchema.test.js",
@@ -176,45 +177,56 @@
   },
   "cypressPending": [
     {
-      "file": "frontend/cypress/e2e/api/automations.cy.js",
-      "title": "fails when deleting a rule that does not exist",
-      "reason": "Deleting a missing rule returns 200, skipped until the API settles on 404 vs 200."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/contextLinks.cy.js",
-      "title": "404s when deleting a context link that does not exist",
-      "reason": "Deleting a missing context link returns 200, skipped until the API settles on 404 vs 200."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/customAttributes.cy.js",
-      "title": "404s when deleting an attribute that does not exist",
-      "reason": "Deleting a missing attribute returns 200, skipped until the API settles on 404 vs 200."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/settings.cy.js",
-      "title": "rejects a create with no name",
-      "reason": "Backend accepts a blank name and creates a nameless provider."
-    },
-    {
       "file": "frontend/cypress/e2e/api/sla.cy.js",
       "title": "rejects a create that omits resolution time",
       "reason": "first_response_time and resolution_time are both NOT NULL in sla_policies, so this 500s."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/tags.cy.js",
-      "title": "404s on a delete of a tag that does not exist",
-      "reason": "Deleting a missing tag returns 200, skipped until the API settles on 404 vs 200."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/teams.cy.js",
-      "title": "404s on a delete of a team that does not exist",
-      "reason": "Deleting a missing team returns 200, skipped until the API settles on 404 vs 200."
-    },
-    {
-      "file": "frontend/cypress/e2e/api/webhooks.cy.js",
-      "title": "404s when deleting a webhook that does not exist",
-      "reason": "Deleting a missing webhook returns 200, skipped until the API settles on 404 vs 200."
     }
   ],
-  "vitestMinimumTests": 1205
+  "vitestMinimumTests": 1210,
+  "minimumFiles": {
+    "vitest": 94,
+    "component": 4,
+    "e2e": 56
+  },
+  "cypressMinimumTests": {
+    "component": 21,
+    "e2e": 625
+  },
+  "identities": {
+    "vitest": {
+      "frontend/apps/main/src/features/admin/ai/ProviderForm.test.js": [
+        "loads the saved model and parameters without applying a preset",
+        "completion presets have no model IDs; switching endpoints clears previous model configuration and key",
+        "requires a nonblank model before test or save (\"\")",
+        "requires a nonblank model before test or save (\" \\t\\n \")",
+        "tests and saves the same trimmed configuration; editing invalidates the successful test",
+        "a rejected test keeps save disabled and displays the safe API error",
+        "failed saving retains the form and does not report success",
+        "late test success never validates newer input",
+        "failed initial loading cannot overwrite saved configuration",
+        "embedding presets retain the existing model IDs and dimensions",
+        "manual endpoint changes clear model configuration; trailing slashes preserve the same provider"
+      ],
+      "frontend/apps/main/src/features/admin/automation/formSchema.test.js": [
+        "Automation Form Schema valid minimal form",
+        "Automation Form Schema valid complete form",
+        "Automation Form Schema name missing",
+        "Automation Form Schema name null",
+        "Automation Form Schema name not a string",
+        "Automation Form Schema type missing",
+        "Automation Form Schema type not a string",
+        "Automation Form Schema conversation_update without events",
+        "Automation Form Schema conversation_update with empty events",
+        "Automation Form Schema conversation_update with one event",
+        "Automation Form Schema events optional for other types",
+        "Automation Form Schema events not an array",
+        "Automation Form Schema description defaults to empty string",
+        "Automation Form Schema enabled defaults to true",
+        "Automation Form Schema enabled must be boolean",
+        "Automation Form Schema empty object"
+      ]
+    },
+    "component": {},
+    "e2e": {}
+  }
 }

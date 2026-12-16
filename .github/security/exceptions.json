@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "exceptions": [
+    {
+      "scanner": "gitleaks",
+      "id": "generic-api-key",
+      "path": "cmd/notification_email_test.go",
+      "line_sha256": "b26d38ffb866dc8bcd95113898dd1c04f3b61baf3676ad67ab3b6443c1a0afa0",
+      "reason": "Fixed synthetic encryption key in isolated notification test fixture.",
+      "expires": "2027-03-01"
+    },
+    {
+      "scanner": "gitleaks",
+      "id": "generic-api-key",
+      "path": "internal/conversation/message_test.go",
+      "line_sha256": "e5edf9d2cab56fc058be5bfb8a9784caaf9d05a35030d39ae8b49e03c2eaa483",
+      "reason": "Synthetic AWS-presigned URL used for message parser regression; no provider requests.",
+      "expires": "2027-03-01"
+    },
+    {
+      "scanner": "gitleaks",
+      "id": "generic-api-key",
+      "path": "local-install/n8n/.env.example",
+      "line_sha256": "0ace935a3fa6360f42c3848cb402fbb9c94628d6e98d3de3e22a1c8212b4d427",
+      "reason": "Empty documented example variables, not configured credentials.",
+      "expires": "2027-03-01"
+    },
+    {
+      "scanner": "gitleaks",
+      "id": "curl-auth-header",
+      "path": "internal/stringutil/htmlchunker_test.go",
+      "line_sha256": "51f01f4c77aabb3466d228606b7befa86c3346eb9d2351a1b75385c0a9ede36c",
+      "reason": "Synthetic HTML curl Authorization placeholder in parser regression.",
+      "expires": "2027-03-01"
+    },
+    {
+      "scanner": "gitleaks",
+      "id": "curl-auth-header",
+      "path": "internal/stringutil/htmlchunker_test.go",
+      "line_sha256": "416d6060e083ed4a6354fcfe677b7b0d1af6204ff81f2b8c7a367392ee0d4080",
+      "reason": "Synthetic HTML curl Authorization placeholder in parser regression.",
+      "expires": "2027-03-01"
+    }
+  ]
+}

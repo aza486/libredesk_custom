@@ -20,8 +20,8 @@ describe('Post-upgrade custom UI regressions', () => {
         imap: [],
         smtp: [
           {
-            host: Cypress.env('SMTP_HOST') || '127.0.0.1',
-            port: Number(Cypress.env('SMTP_PORT') || 1025),
+            host: Cypress.expose('SMTP_HOST') || '127.0.0.1',
+            port: Number(Cypress.expose('SMTP_PORT') || 1025),
             auth_protocol: 'none',
             tls_type: 'none',
             max_conns: 2,

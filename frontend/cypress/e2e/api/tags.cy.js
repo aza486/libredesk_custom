@@ -111,14 +111,16 @@ describe('API: tags', () => {
     )
   })
 
-  // Deleting a missing tag returns 200, skipped until the API settles on 404 vs 200.
-  it.skip('404s on a delete of a tag that does not exist', () => {
-    cy.api('DELETE', '/api/v1/tags/99999999', null, { failOnStatusCode: false }).then(
-      ({ status, body }) => {
-        expect(status).to.eq(404)
-        expect(body.error_type).to.eq('NotFoundException')
-      }
-    )
+  // Missing-resource DELETE is deliberately idempotent and must not mutate survivors.
+  it('succeeds idempotently when deleting a missing tag', () => {
+    cy.api('GET', '/api/v1/tags').then(({ body: before }) => {
+      cy.api('DELETE', '/api/v1/tags/99999999', null, { failOnStatusCode: false })
+        .its('status')
+        .should('eq', 200)
+      cy.api('GET', '/api/v1/tags').then(({ body: after }) => {
+        expect(after.data).to.deep.eq(before.data)
+      })
+    })
   })
 
   it('deletes the tag', () => {

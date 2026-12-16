@@ -1,9 +1,9 @@
 [app]
 # Log level: info, debug, warn, error, fatal
-log_level = "debug"
+log_level = "info"
 # Environment: dev, prod.
 # Setting to "dev" will enable color logging in terminal.
-env = "dev"
+env = "prod"
 # Reserved for the future PixelDesk update channel. No feed is configured yet;
 # automatic checks stay disabled even if an existing configuration sets true.
 check_updates = false

@@ -25,7 +25,7 @@ describe('AI generation and shared voice input', () => {
         imap: [],
         smtp: [
           {
-            host: Cypress.env('SMTP_HOST') || 'mailhog',
+            host: Cypress.expose('SMTP_HOST') || 'mailhog',
             port: 1025,
             auth_protocol: 'none',
             tls_type: 'none',

@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"github.com/abhinavxd/libredesk/internal/dbutil"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -25,7 +26,7 @@ func initEncoder(lo *logf.Logger) {
 		enc, err := tiktoken.GetEncoding(embeddingEncoding)
 		if err != nil {
 			if lo != nil {
-				lo.Error("could not load tiktoken encoding, falling back to rune-based token estimates", "error", err)
+				lo.Error("could not load tiktoken encoding, falling back to rune-based token estimates", "category", dbutil.ErrorCategory(err))
 			}
 			return
 		}

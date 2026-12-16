@@ -89,7 +89,7 @@ type constants struct {
 // Config loads config from files and environment variables into koanf.
 func initConfig(ko *koanf.Koanf) {
 	for _, f := range ko.Strings("config") {
-		log.Println("reading config file:", f)
+		log.Println("reading configured file")
 		if err := ko.Load(file.Provider(f), toml.Parser()); err != nil {
 			if os.IsNotExist(err) {
 				log.Printf("WARNING: Config file not found. Continuing with defaults and environment variables.")
@@ -219,10 +219,10 @@ func initFS(staticDir string) stuffbin.FileSystem {
 			files := joinFSPaths(staticDir, sf)
 			fLocal, err := stuffbin.NewLocalFS("/", files...)
 			if err != nil {
-				log.Fatalf("error loading custom static files from '%s': %v", staticDir, err)
+				log.Fatalf("error loading custom static files: category=%s", dbutil.ErrorCategory(err))
 			}
 			if err := fs.Merge(fLocal); err != nil {
-				log.Fatalf("error merging custom static files from '%s': %v", staticDir, err)
+				log.Fatalf("error merging custom static files: category=%s", dbutil.ErrorCategory(err))
 			}
 		}
 	}
@@ -621,7 +621,7 @@ func initMedia(db *sqlx.DB, i18n *i18n.I18n, settings *setting.Manager) *media.M
 			log.Fatalf("error initializing fs media store: category=%s", dbutil.ErrorCategory(err))
 		}
 	default:
-		log.Fatalf("unknown media store: %s", s)
+		log.Fatal("unknown media store: category=configuration")
 	}
 
 	media, err := media.New(media.Opts{
@@ -686,26 +686,26 @@ func initEmailInbox(inboxRecord imodels.Inbox, msgStore inbox.MessageStore, usrS
 
 	// Load JSON data into Koanf.
 	if err := ko.Load(rawbytes.Provider([]byte(inboxRecord.Config)), kjson.Parser()); err != nil {
-		return nil, fmt.Errorf("loading config: %w", err)
+		return nil, fmt.Errorf("loading inbox configuration: category=%s", dbutil.ErrorCategory(err))
 	}
 
 	if err := ko.UnmarshalWithConf("", &config, koanf.UnmarshalConf{Tag: "json"}); err != nil {
-		return nil, fmt.Errorf("unmarshalling `%s` %s config: %w", inboxRecord.Channel, inboxRecord.Name, err)
+		return nil, fmt.Errorf("unmarshalling inbox configuration: category=%s", dbutil.ErrorCategory(err))
 	}
 
 	if len(config.SMTP) == 0 {
-		log.Printf("WARNING: Zero SMTP servers configured for `%s` inbox: Name: `%s`", inboxRecord.Channel, inboxRecord.Name)
+		log.Printf("WARNING: Zero SMTP servers configured for inbox id=%d", inboxRecord.ID)
 	}
 
 	if len(config.IMAP) == 0 {
-		log.Printf("WARNING: Zero IMAP clients configured for `%s` inbox: Name: `%s`", inboxRecord.Channel, inboxRecord.Name)
+		log.Printf("WARNING: Zero IMAP clients configured for inbox id=%d", inboxRecord.ID)
 	}
 
 	config.From = inboxRecord.From
 	config.FromNameTemplate = inboxRecord.FromNameTemplate
 
 	if len(config.From) == 0 {
-		log.Printf("WARNING: No `from` email address set for `%s` inbox: Name: `%s`", inboxRecord.Channel, inboxRecord.Name)
+		log.Printf("WARNING: No `from` email address set for inbox id=%d", inboxRecord.ID)
 	}
 
 	// Callback to persist refreshed tokens in DB.
@@ -736,10 +736,10 @@ func initEmailInbox(inboxRecord imodels.Inbox, msgStore inbox.MessageStore, usrS
 	})
 
 	if err != nil {
-		return nil, fmt.Errorf("initializing `%s` inbox: `%s` error : %w", inboxRecord.Channel, inboxRecord.Name, err)
+		return nil, fmt.Errorf("initializing inbox: category=%s", dbutil.ErrorCategory(err))
 	}
 
-	log.Printf("`%s` inbox successfully initialized", inboxRecord.Name)
+	log.Printf("inbox successfully initialized id=%d", inboxRecord.ID)
 
 	return inbox, nil
 }
@@ -750,11 +750,11 @@ func initLiveChatInbox(inboxRecord imodels.Inbox, msgStore inbox.MessageStore, u
 
 	// Load JSON data into Koanf.
 	if err := ko.Load(rawbytes.Provider([]byte(inboxRecord.Config)), kjson.Parser()); err != nil {
-		return nil, fmt.Errorf("loading config: %w", err)
+		return nil, fmt.Errorf("loading inbox configuration: category=%s", dbutil.ErrorCategory(err))
 	}
 
 	if err := ko.UnmarshalWithConf("", &config, koanf.UnmarshalConf{Tag: "json"}); err != nil {
-		return nil, fmt.Errorf("unmarshalling `%s` %s config: %w", inboxRecord.Channel, inboxRecord.Name, err)
+		return nil, fmt.Errorf("unmarshalling inbox configuration: category=%s", dbutil.ErrorCategory(err))
 	}
 
 	inbox, err := livechat.New(msgStore, usrStore, livechat.Opts{
@@ -766,10 +766,10 @@ func initLiveChatInbox(inboxRecord imodels.Inbox, msgStore inbox.MessageStore, u
 	})
 
 	if err != nil {
-		return nil, fmt.Errorf("initializing `%s` inbox: `%s` error : %w", inboxRecord.Channel, inboxRecord.Name, err)
+		return nil, fmt.Errorf("initializing inbox: category=%s", dbutil.ErrorCategory(err))
 	}
 
-	log.Printf("`%s` inbox successfully initialized", inboxRecord.Name)
+	log.Printf("inbox successfully initialized id=%d", inboxRecord.ID)
 
 	return inbox, nil
 }
@@ -783,7 +783,7 @@ func makeInboxInitializer(mgr *inbox.Manager, signAvatarURL func(*null.String)) 
 		case inbox.ChannelLiveChat:
 			return initLiveChatInbox(inboxR, msgStore, usrStore, signAvatarURL)
 		default:
-			return nil, fmt.Errorf("unknown inbox channel: %s", inboxR.Channel)
+			return nil, fmt.Errorf("unknown inbox channel: category=configuration")
 		}
 	}
 }
@@ -898,9 +898,9 @@ func initOIDC(db *sqlx.DB, settings *setting.Manager, i18n *i18n.I18n) *oidc.Man
 // initI18n inits i18n.
 func initI18n(fs stuffbin.FileSystem) *i18n.I18n {
 	lang := cmp.Or(ko.String("app.lang"), defLang)
-	log.Printf("loading i18n language file: %s", lang)
+	log.Print("loading configured i18n language file")
 	if _, err := fs.Read("/i18n/" + lang + ".json"); err != nil {
-		log.Fatalf("error reading i18n language file `%s` : %v", lang, err)
+		log.Fatalf("error reading i18n language file: category=%s", dbutil.ErrorCategory(err))
 	}
 	i18n, err := loadI18nLang(lang, fs)
 	if err != nil {

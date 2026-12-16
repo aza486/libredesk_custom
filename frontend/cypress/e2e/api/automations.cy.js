@@ -255,11 +255,16 @@ describe('API: automation rules', () => {
       .should('be.gte', 400)
   })
 
-  // Deleting a missing rule returns 200, skipped until the API settles on 404 vs 200.
-  it.skip('fails when deleting a rule that does not exist', () => {
-    cy.api('DELETE', '/api/v1/automations/rules/99999999', null, { failOnStatusCode: false })
-      .its('status')
-      .should('be.gte', 400)
+  // Missing-resource DELETE is deliberately idempotent and must not mutate survivors.
+  it('succeeds idempotently when deleting a missing rule', () => {
+    cy.api('GET', '/api/v1/automations/rules?type=new_conversation').then(({ body: before }) => {
+      cy.api('DELETE', '/api/v1/automations/rules/99999999', null, { failOnStatusCode: false })
+        .its('status')
+        .should('eq', 200)
+      cy.api('GET', '/api/v1/automations/rules?type=new_conversation').then(({ body: after }) => {
+        expect(after.data).to.deep.eq(before.data)
+      })
+    })
   })
 
   it('deletes the rule', () => {

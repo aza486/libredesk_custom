@@ -17,9 +17,9 @@ describe('Admin setup and outgoing conversation', () => {
   const replyBody = `Automated reply from Cypress ${stamp}`
 
   // SMTP points at the MailHog sink running as a CI service; IMAP is dummy.
-  const smtpHost = Cypress.env('SMTP_HOST') || '127.0.0.1'
-  const smtpPort = Cypress.env('SMTP_PORT') || '1025'
-  const mailhogUrl = Cypress.env('MAILHOG_URL')
+  const smtpHost = Cypress.expose('SMTP_HOST') || '127.0.0.1'
+  const smtpPort = Cypress.expose('SMTP_PORT') || '1025'
+  const mailhogUrl = Cypress.expose('MAILHOG_URL')
 
   let conversationUuid
 

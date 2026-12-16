@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -82,5 +83,52 @@ func TestImportFailureAndPanicArePrivateInLogsAndStatus(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestImporterCloseWaitsAndRejectsLateJobs(t *testing.T) {
+	sink := &lockedSink{}
+	lo := logf.New(logf.Opts{Writer: sink})
+	i := New(Opts{Lo: &lo})
+	started, release, closed := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	if err := i.Submit("synthetic", func() error { close(started); <-release; i.UpdateCounts("synthetic", 1, 1, 0); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	go func() { i.Close(); close(closed) }()
+	// Observe the state protected by the same lock as Submit, without sleeps.
+	deadline := time.After(time.Second)
+	for {
+		i.mu.RLock()
+		stopping := i.closed
+		i.mu.RUnlock()
+		if stopping {
+			break
+		}
+		select {
+		case <-deadline:
+			t.Fatal("shutdown did not begin")
+		default:
+			runtime.Gosched()
+		}
+	}
+	select {
+	case <-closed:
+		t.Fatal("Close returned before active job")
+	default:
+	}
+	if err := i.Submit("late", func() error { t.Error("late job executed"); return nil }); err == nil {
+		t.Fatal("late submit accepted")
+	}
+	close(release)
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		t.Fatal("Close did not finish")
+	}
+	i.Close()
+	status, err := i.GetStatus("synthetic")
+	if err != nil || status.Running || status.Success != 1 {
+		t.Fatal("job lifecycle lost")
 	}
 }

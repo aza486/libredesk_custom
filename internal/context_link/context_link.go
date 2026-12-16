@@ -70,7 +70,9 @@ func (m *Manager) GetAll() ([]models.ContextLink, error) {
 		m.lo.Error("error fetching context links", "category", dbutil.ErrorCategory(err))
 		return nil, envelope.NewError(envelope.GeneralError, m.i18n.T("globals.messages.somethingWentWrong"), nil)
 	}
-	m.decryptLinks(links)
+	if err := m.decryptLinks(links); err != nil {
+		return nil, err
+	}
 	return links, nil
 }
 
@@ -106,6 +108,11 @@ func (m *Manager) Create(link models.ContextLink) (models.ContextLink, error) {
 		return models.ContextLink{}, dbutil.WriteError(err)
 	}
 
+	credential := models.ContextLink{Secret: encryptedSecret}
+	if err := m.decryptLink(&credential); err != nil {
+		return models.ContextLink{}, err
+	}
+
 	if err := m.q.InsertContextLink.Get(&result, link.Name, link.URLTemplate, encryptedSecret, link.TokenExpirySeconds, link.IsActive); err != nil {
 		if dbutil.IsUniqueViolationError(err) {
 			return models.ContextLink{}, envelope.NewError(envelope.ConflictError, m.i18n.T("globals.messages.errorAlreadyExists"), nil)
@@ -116,6 +123,7 @@ func (m *Manager) Create(link models.ContextLink) (models.ContextLink, error) {
 
 	if err := m.decryptLink(&result); err != nil {
 		m.lo.Error("error decrypting context link secret after creation", "id", result.ID, "category", dbutil.ErrorCategory(err))
+		return models.ContextLink{}, err
 	}
 	return result, nil
 }
@@ -139,6 +147,11 @@ func (m *Manager) Update(id int, link models.ContextLink) (models.ContextLink, e
 		}
 	}
 
+	credential := models.ContextLink{Secret: encryptedSecret}
+	if err := m.decryptLink(&credential); err != nil {
+		return models.ContextLink{}, err
+	}
+
 	if err := m.q.UpdateContextLink.Get(&result, id, link.Name, link.URLTemplate, encryptedSecret, link.TokenExpirySeconds, link.IsActive); err != nil {
 		m.lo.Error("error updating context link", "category", dbutil.ErrorCategory(err))
 		return models.ContextLink{}, dbutil.WriteError(err)
@@ -146,6 +159,7 @@ func (m *Manager) Update(id int, link models.ContextLink) (models.ContextLink, e
 
 	if err := m.decryptLink(&result); err != nil {
 		m.lo.Error("error decrypting context link secret after update", "id", result.ID, "category", dbutil.ErrorCategory(err))
+		return models.ContextLink{}, err
 	}
 	return result, nil
 }
@@ -246,16 +260,17 @@ func (m *Manager) decryptLink(link *models.ContextLink) error {
 	decrypted, err := crypto.Decrypt(link.Secret, m.encryptionKey)
 	if err != nil {
 		m.lo.Error("error decrypting context link secret", "id", link.ID, "category", dbutil.ErrorCategory(err))
-		return err
+		return envelope.NewError(envelope.GeneralError, "Context link credential unavailable", nil)
 	}
 	link.Secret = decrypted
 	return nil
 }
 
-func (m *Manager) decryptLinks(links []models.ContextLink) {
+func (m *Manager) decryptLinks(links []models.ContextLink) error {
 	for i := range links {
 		if err := m.decryptLink(&links[i]); err != nil {
-			continue
+			return err
 		}
 	}
+	return nil
 }

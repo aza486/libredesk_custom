@@ -361,11 +361,16 @@ describe('API: custom attributes', () => {
     )
   })
 
-  // Deleting a missing attribute returns 200, skipped until the API settles on 404 vs 200.
-  it.skip('404s when deleting an attribute that does not exist', () => {
-    cy.api('DELETE', '/api/v1/custom-attributes/99999999', null, { failOnStatusCode: false })
-      .its('status')
-      .should('eq', 404)
+  // Missing-resource DELETE is deliberately idempotent and must not mutate survivors.
+  it('succeeds idempotently when deleting a missing attribute', () => {
+    cy.api('GET', '/api/v1/custom-attributes').then(({ body: before }) => {
+      cy.api('DELETE', '/api/v1/custom-attributes/99999999', null, { failOnStatusCode: false })
+        .its('status')
+        .should('eq', 200)
+      cy.api('GET', '/api/v1/custom-attributes').then(({ body: after }) => {
+        expect(after.data).to.deep.eq(before.data)
+      })
+    })
   })
 
   it('deletes the attribute', () => {

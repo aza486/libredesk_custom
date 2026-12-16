@@ -1,0 +1,3 @@
+# Trusted policy, never loaded from the scan target. No broad path exceptions.
+[extend]
+useDefault = true

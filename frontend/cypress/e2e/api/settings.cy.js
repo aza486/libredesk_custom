@@ -89,8 +89,8 @@ describe('API: sso providers', () => {
     })
   })
 
-  // Backend accepts a blank name and creates a nameless provider.
-  it.skip('rejects a create with no name', () => {
+  // Missing names are rejected before provider discovery or persistence.
+  it('rejects a create with no name', () => {
     cy.api(
       'POST',
       '/api/v1/oidc',
@@ -101,9 +101,10 @@ describe('API: sso providers', () => {
         client_secret: 'secret'
       },
       { failOnStatusCode: false }
-    )
-      .its('status')
-      .should('be.gte', 400)
+    ).then(({ status, body }) => {
+      expect(status).to.eq(400)
+      expect(body.error_type).to.eq('InputException')
+    })
   })
 
   it('rejects a create with a malformed provider url', () => {

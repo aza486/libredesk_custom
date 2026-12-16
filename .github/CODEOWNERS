@@ -1,0 +1,8 @@
+# Review ownership; a solo maintainer cannot approve their own PR.
+# Enable required code-owner reviews only when another eligible reviewer exists.
+/.github/ @aza486
+/SECURITY.md @aza486
+/frontend/pnpm-lock.yaml @aza486
+/frontend/package.json @aza486
+/go.mod @aza486
+/go.sum @aza486

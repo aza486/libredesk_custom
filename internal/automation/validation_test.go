@@ -3,6 +3,7 @@ package automation
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -165,5 +166,33 @@ func TestAutomationUIGroupEvaluation(t *testing.T) {
 		if evaluateFinalResult(nil, operator) || evaluateFinalResult([]bool{}, operator) {
 			t.Fatal("empty evaluation matched")
 		}
+	}
+}
+
+func TestBestEffortActionFailureContinuesWithoutRetry(t *testing.T) {
+	const marker = "SYNTHETIC_SECRET_CUSTOMER_PROMPT_RESPONSE"
+	for _, failureAt := range []int{0, 1, 2} {
+		t.Run(fmt.Sprint(failureAt), func(t *testing.T) {
+			var sink bytes.Buffer
+			lo := logf.New(logf.Opts{Writer: &sink, Level: logf.DebugLevel})
+			store := new(mockConversationStore)
+			rule := models.Rule{GroupOperator: models.OperatorAnd, Groups: []models.RuleGroup{{LogicalOp: models.OperatorOR, Rules: []models.RuleDetail{{Field: models.ConversationSubject, Operator: models.RuleOperatorEquals, Value: "synthetic"}}}}, Actions: []models.RuleAction{{Type: models.ActionSetPriority, Value: []string{"1"}}, {Type: models.ActionSetStatus, Value: []string{"2"}}, {Type: models.ActionSendPrivateNote, Value: []string{"synthetic"}}}}
+			for idx, action := range rule.Actions {
+				var err error
+				if idx == failureAt {
+					err = errors.New(marker)
+				}
+				store.On("ApplyAction", action, mock.Anything, mock.Anything).Return(err).Once()
+			}
+			e := &Engine{conversationStore: store, lo: &lo}
+			e.evalConversationRules([]models.Rule{rule}, cmodels.Conversation{ID: 1, UUID: "synthetic", Subject: null.StringFrom("synthetic")}, nil)
+			if store.callCount != 3 || e.isSuppressed("synthetic") {
+				t.Fatal("best effort actions repeated, lost, or suppression retained")
+			}
+			if strings.Count(sink.String(), "error applying action") != 1 || strings.Contains(sink.String(), marker) {
+				t.Fatal("failure visibility/privacy changed")
+			}
+			store.AssertExpectations(t)
+		})
 	}
 }
