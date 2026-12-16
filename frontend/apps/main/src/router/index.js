@@ -160,7 +160,12 @@ const routes = [
                 if (route.params.type === 'all') return 'globals.messages.all'
                 if (route.params.type === 'visible') return 'conversation.visibleForMe'
                 if (route.params.type === 'visible-internal') return 'conversation.visibleForMe'
-                if (['customer-redistributed', 'customer-redistributed-unfiled'].includes(route.params.type)) return 'conversation.routing.redistributed'
+                if (
+                  ['customer-redistributed', 'customer-redistributed-unfiled'].includes(
+                    route.params.type
+                  )
+                )
+                  return 'conversation.routing.redistributed'
                 if (route.params.type === 'customer' || route.params.type === 'customer-high')
                   return 'Kundentickets'
                 if (route.params.type === 'service-mails') return 'Service-Mails'
@@ -182,8 +187,13 @@ const routes = [
                     if (route.params.type === 'all') return 'globals.messages.all'
                     if (route.params.type === 'visible') return 'conversation.visibleForMe'
                     if (route.params.type === 'visible-internal') return 'conversation.visibleForMe'
-                    if (['customer-redistributed', 'customer-redistributed-unfiled'].includes(route.params.type)) return 'conversation.routing.redistributed'
-                if (route.params.type === 'customer' || route.params.type === 'customer-high')
+                    if (
+                      ['customer-redistributed', 'customer-redistributed-unfiled'].includes(
+                        route.params.type
+                      )
+                    )
+                      return 'conversation.routing.redistributed'
+                    if (route.params.type === 'customer' || route.params.type === 'customer-high')
                       return 'Kundentickets'
                     if (route.params.type === 'service-mails') return 'Service-Mails'
                     if (route.params.type === 'created') return 'conversation.createdByMe'

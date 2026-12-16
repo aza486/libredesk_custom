@@ -159,12 +159,7 @@ import LoadingOverlay from '@main/components/layout/LoadingOverlay.vue'
 import { CustomBreadcrumb } from '@shared-ui/components/ui/breadcrumb'
 import { Button } from '@shared-ui/components/ui/button/index.js'
 import { Textarea } from '@shared-ui/components/ui/textarea/index.js'
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle
-} from '@shared-ui/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@shared-ui/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@shared-ui/components/ui/tabs'
 import { useEmitter } from '@/composables/useEmitter.js'
 import { EMITTER_EVENTS } from '@/constants/emitterEvents.js'
@@ -219,13 +214,43 @@ const tiles = computed(() => {
     return { ...base, delta: deltaRaw, ...buildDelta(deltaRaw, unit, increaseIsGood) }
   }
   return [
-    tile('admin.ai.assistant.stats.conversations', fmtNumber(s.conversations), trends.conversations, 'percent', true),
+    tile(
+      'admin.ai.assistant.stats.conversations',
+      fmtNumber(s.conversations),
+      trends.conversations,
+      'percent',
+      true
+    ),
     tile('admin.ai.assistant.stats.replies', fmtNumber(s.replies), trends.replies, 'percent', true),
-    tile('admin.ai.assistant.stats.resolutionRate', fmtPercent(s.resolution_rate), trends.resolution_rate, 'point', true),
-    tile('admin.ai.assistant.stats.handoffRate', fmtPercent(s.handoff_rate), trends.handoff_rate, 'point', false),
-    tile('admin.ai.assistant.stats.reopenRate', fmtPercent(s.reopen_rate), trends.reopen_rate, 'point', false),
+    tile(
+      'admin.ai.assistant.stats.resolutionRate',
+      fmtPercent(s.resolution_rate),
+      trends.resolution_rate,
+      'point',
+      true
+    ),
+    tile(
+      'admin.ai.assistant.stats.handoffRate',
+      fmtPercent(s.handoff_rate),
+      trends.handoff_rate,
+      'point',
+      false
+    ),
+    tile(
+      'admin.ai.assistant.stats.reopenRate',
+      fmtPercent(s.reopen_rate),
+      trends.reopen_rate,
+      'point',
+      false
+    ),
     tile('admin.ai.assistant.stats.depth', fmtDecimal(s.depth), null),
-    tile('admin.ai.assistant.stats.csat', hasCsat ? fmtDecimal(s.csat_avg) : '-', hasCsat ? trends.csat_avg : null, 'point', true),
+    tile(
+      'admin.ai.assistant.stats.csat',
+      hasCsat ? fmtDecimal(s.csat_avg) : '-',
+      hasCsat ? trends.csat_avg : null,
+      'point',
+      true
+    ),
     tile('admin.ai.assistant.stats.csatPositive', hasCsat ? fmtPercent(s.csat_positive) : '-', null)
   ]
 })

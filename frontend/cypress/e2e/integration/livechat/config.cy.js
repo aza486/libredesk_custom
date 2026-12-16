@@ -28,7 +28,10 @@ describe('Live chat widget config applied end to end', () => {
 
   it('applies the launcher color from config', () => {
     cy.createLivechatInbox(
-      withStart({ colors: { primary: '#ff0000' }, launcher: { color: '#00ff00', position: 'right', spacing: { side: 20, bottom: 20 } } })
+      withStart({
+        colors: { primary: '#ff0000' },
+        launcher: { color: '#00ff00', position: 'right', spacing: { side: 20, bottom: 20 } }
+      })
     ).then((inbox) => {
       cy.visitWidgetHost(inbox.uuid)
       cy.widgetLauncher().then((el) => {
@@ -68,34 +71,45 @@ describe('Live chat widget config applied end to end', () => {
       cy.openWidget(inbox)
       cy.widgetBody().contains(startText).click()
       cy.widgetBody().find('textarea').should('be.visible')
-      cy.widgetBody().find('a[href="https://github.com/aza486/libredesk_custom"]').should('not.exist')
+      cy.widgetBody()
+        .find('a[href="https://github.com/aza486/libredesk_custom"]')
+        .should('not.exist')
     })
   })
 
   it('toggles the emoji and file upload actions from features', () => {
-    cy.createLivechatInbox(withStart({ features: { emoji: true, file_upload: true } })).then((inbox) => {
-      cy.openWidget(inbox)
-      cy.widgetBody().contains(startText).click()
-      cy.widgetBody().find('button[aria-label="Add emoji"]').should('exist')
-      // The attach button only renders once a conversation exists to upload against.
-      cy.widgetSend(`Message for upload ${Date.now()}`)
-      cy.widgetBody().find('button[aria-label="Attach file"]').should('exist')
-    })
+    cy.createLivechatInbox(withStart({ features: { emoji: true, file_upload: true } })).then(
+      (inbox) => {
+        cy.openWidget(inbox)
+        cy.widgetBody().contains(startText).click()
+        cy.widgetBody().find('button[aria-label="Add emoji"]').should('exist')
+        // The attach button only renders once a conversation exists to upload against.
+        cy.widgetSend(`Message for upload ${Date.now()}`)
+        cy.widgetBody().find('button[aria-label="Attach file"]').should('exist')
+      }
+    )
 
-    cy.createLivechatInbox(withStart({ features: { emoji: false, file_upload: false } })).then((inbox) => {
-      cy.openWidget(inbox)
-      cy.widgetBody().contains(startText).click()
-      cy.widgetBody().find('textarea').should('be.visible')
-      cy.widgetBody().find('button[aria-label="Add emoji"]').should('not.exist')
-      cy.widgetBody().find('button[aria-label="Attach file"]').should('not.exist')
-    })
+    cy.createLivechatInbox(withStart({ features: { emoji: false, file_upload: false } })).then(
+      (inbox) => {
+        cy.openWidget(inbox)
+        cy.widgetBody().contains(startText).click()
+        cy.widgetBody().find('textarea').should('be.visible')
+        cy.widgetBody().find('button[aria-label="Add emoji"]').should('not.exist')
+        cy.widgetBody().find('button[aria-label="Attach file"]').should('not.exist')
+      }
+    )
   })
 
   it('renders configured home apps', () => {
     cy.createLivechatInbox(
       withStart({
         home_apps: [
-          { type: 'announcement', title: 'Cypress announcement', description: 'Read this', url: '' },
+          {
+            type: 'announcement',
+            title: 'Cypress announcement',
+            description: 'Read this',
+            url: ''
+          },
           { type: 'external_link', text: 'Cypress docs link', url: 'https://example.test/docs' }
         ]
       })
@@ -116,7 +130,9 @@ describe('Live chat widget config applied end to end', () => {
   it('hides the start button when visitors may not start conversations', () => {
     let inbox
     cy.createLivechatInbox(
-      withStart({ visitors: { allow_start_conversation: false, start_conversation_button_text: startText } })
+      withStart({
+        visitors: { allow_start_conversation: false, start_conversation_button_text: startText }
+      })
     ).then((created) => {
       inbox = created
     })
@@ -223,7 +239,9 @@ describe('Live chat widget config applied end to end', () => {
     cy.widgetBody().contains(startText).click()
     // The message only renders against a live conversation.
     cy.then(() => cy.widgetSend(`Expectation probe ${Date.now()}`))
-    cy.widgetBody().contains('We usually reply in 5 minutes', { timeout: 20000 }).should('be.visible')
+    cy.widgetBody()
+      .contains('We usually reply in 5 minutes', { timeout: 20000 })
+      .should('be.visible')
     cy.then(() => cy.setDefaultBusinessHours(''))
   })
 
@@ -235,7 +253,9 @@ describe('Live chat widget config applied end to end', () => {
       users: { allow_start_conversation: true }
     }).then((inbox) => {
       cy.openWidget(inbox)
-      cy.widgetBody().contains('Senden Sie uns eine Nachricht', { timeout: 20000 }).should('be.visible')
+      cy.widgetBody()
+        .contains('Senden Sie uns eine Nachricht', { timeout: 20000 })
+        .should('be.visible')
     })
   })
 
@@ -250,8 +270,24 @@ describe('Live chat widget config applied end to end', () => {
           enabled: true,
           title: 'Tell us about you',
           fields: [
-            { key: 'name', type: 'text', label: 'Name', required: true, enabled: true, order: 1, is_default: true },
-            { key: 'email', type: 'email', label: 'Email', required: true, enabled: true, order: 2, is_default: true }
+            {
+              key: 'name',
+              type: 'text',
+              label: 'Name',
+              required: true,
+              enabled: true,
+              order: 1,
+              is_default: true
+            },
+            {
+              key: 'email',
+              type: 'email',
+              label: 'Email',
+              required: true,
+              enabled: true,
+              order: 2,
+              is_default: true
+            }
           ]
         }
       })

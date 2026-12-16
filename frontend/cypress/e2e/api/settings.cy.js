@@ -40,9 +40,16 @@ describe('API: general settings', () => {
   })
 
   it('rejects an unknown timezone', () => {
-    cy.api('PUT', '/api/v1/settings/general', { ...original, 'app.timezone': 'Not/AZone' }, {
-      failOnStatusCode: false
-    }).its('status').should('be.gte', 400)
+    cy.api(
+      'PUT',
+      '/api/v1/settings/general',
+      { ...original, 'app.timezone': 'Not/AZone' },
+      {
+        failOnStatusCode: false
+      }
+    )
+      .its('status')
+      .should('be.gte', 400)
   })
 })
 
@@ -62,7 +69,8 @@ describe('API: email notification settings', () => {
     cy.api('GET', '/api/v1/settings/notifications/email').then(({ body }) => {
       const password = body.data['notification.email.password']
       // Secrets come back as a run of the dummy character, never the stored value.
-      expect(password === '' || /^\u2022+$/.test(password), 'password is blank or masked').to.be.true
+      expect(password === '' || /^\u2022+$/.test(password), 'password is blank or masked').to.be
+        .true
     })
   })
 })
@@ -83,21 +91,35 @@ describe('API: sso providers', () => {
 
   // Backend accepts a blank name and creates a nameless provider.
   it.skip('rejects a create with no name', () => {
-    cy.api('POST', '/api/v1/oidc', {
-      name: '',
-      provider_url: 'https://accounts.google.com',
-      client_id: 'id',
-      client_secret: 'secret'
-    }, { failOnStatusCode: false }).its('status').should('be.gte', 400)
+    cy.api(
+      'POST',
+      '/api/v1/oidc',
+      {
+        name: '',
+        provider_url: 'https://accounts.google.com',
+        client_id: 'id',
+        client_secret: 'secret'
+      },
+      { failOnStatusCode: false }
+    )
+      .its('status')
+      .should('be.gte', 400)
   })
 
   it('rejects a create with a malformed provider url', () => {
-    cy.api('POST', '/api/v1/oidc', {
-      name,
-      provider_url: 'not-a-url',
-      client_id: 'id',
-      client_secret: 'secret'
-    }, { failOnStatusCode: false }).its('status').should('be.gte', 400)
+    cy.api(
+      'POST',
+      '/api/v1/oidc',
+      {
+        name,
+        provider_url: 'not-a-url',
+        client_id: 'id',
+        client_secret: 'secret'
+      },
+      { failOnStatusCode: false }
+    )
+      .its('status')
+      .should('be.gte', 400)
   })
 
   // Create and delete are not covered: create performs OIDC discovery against
