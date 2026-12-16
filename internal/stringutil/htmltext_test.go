@@ -55,7 +55,7 @@ func TestHTML2Text(t *testing.T) {
 		},
 		{
 			name: "linked image keeps alt",
-			html: `<a href="https://x.io"><img src="cid:1" alt="Banner"></a>`,
+			html: `<a href="https://example.net"><img src="cid:1" alt="Banner"></a>`,
 			want: "Banner",
 		},
 		{

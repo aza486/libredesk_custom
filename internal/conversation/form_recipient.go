@@ -24,6 +24,20 @@ type FormRecipients struct {
 
 var errFormRecipient = envelope.NewError(envelope.ConflictError, "Formular-Empfänger nicht sicher ermittelbar. Bitte später erneut versuchen oder die Formulardaten prüfen.", nil)
 
+// An empty or malformed denylist cannot identify technical form senders safely.
+// Keep suggestions blocked and require the existing explicit employee decision.
+func configuredTechnicalSenders(senders []string) bool {
+	if len(senders) == 0 {
+		return false
+	}
+	for _, sender := range senders {
+		if !stringutil.ValidEmail(strings.TrimSpace(sender)) || strings.ContainsAny(sender, "\r\n") {
+			return false
+		}
+	}
+	return true
+}
+
 func validFormAddress(raw string, technical []string) (string, error) {
 	address := strings.TrimSpace(raw)
 	if !stringutil.ValidEmail(address) || strings.ContainsAny(raw, "\r\n") {
@@ -103,6 +117,9 @@ func (m *Manager) formRecipientOrigin(uuid string) (managed bool, originalUUID s
 	if m.formRecipients == nil {
 		return false, "", nil
 	}
+	if !configuredTechnicalSenders(m.formRecipients.TechnicalSenders) {
+		return false, "", errFormRecipient
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	var original struct {
@@ -151,6 +168,20 @@ func (m *Manager) checkFormRecipientDecision(uuid string, senderID int, to, cc, 
 	if m.formRecipients == nil || len(to) == 0 {
 		return nil
 	}
+	var metadata struct {
+		Confirmation RecipientConfirmation `json:"recipient_confirmation"`
+	}
+	if json.Unmarshal(meta, &metadata) == nil {
+		c := metadata.Confirmation
+		if c.ActorID == senderID && senderID > 0 && slices.Equal(c.To, to) && slices.Equal(c.CC, cc) && slices.Equal(c.BCC, bcc) {
+			return nil
+		}
+	}
+	// Without a configured denylist, no recipient can be classified as safe by
+	// omission. This also protects jobs queued before configuration was removed.
+	if !configuredTechnicalSenders(m.formRecipients.TechnicalSenders) {
+		return errRecipientReview
+	}
 	// Only the ambiguous legacy default needs review. Other queued addresses are
 	// never changed or compared with the form suggestion.
 	for _, recipient := range to {
@@ -169,15 +200,7 @@ func (m *Manager) checkFormRecipientDecision(uuid string, senderID int, to, cc, 
 			return nil
 		}
 	}
-	var metadata struct {
-		Confirmation RecipientConfirmation `json:"recipient_confirmation"`
-	}
-	if json.Unmarshal(meta, &metadata) == nil {
-		c := metadata.Confirmation
-		if c.ActorID == senderID && senderID > 0 && slices.Equal(c.To, to) && slices.Equal(c.CC, cc) && slices.Equal(c.BCC, bcc) {
-			return nil
-		}
-	}
+
 	managed, _, err := m.formRecipientOrigin(uuid)
 	if err != nil {
 		return err

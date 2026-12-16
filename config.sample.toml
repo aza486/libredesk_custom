@@ -274,4 +274,8 @@ internal_http_ip = ""
 # An empty DSN disables the form suggestion; manual recipient decisions still work.
 [form_recipients]
 database_dsn = ""
-technical_senders = ["bestellung@pixelfotoexpress.de"]
+# No built-in technical sender fallback. Set the actual senders for your integration.
+# Empty/invalid configuration blocks suggestions and unconfirmed email replies;
+# only an explicit authenticated employee recipient confirmation can proceed.
+# Example: technical_senders = ["form-sender@example.org"]
+technical_senders = []

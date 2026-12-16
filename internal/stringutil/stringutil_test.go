@@ -110,37 +110,37 @@ func TestExtractConvUUID(t *testing.T) {
 	}{
 		{
 			name:     "valid UUID v4",
-			email:    "support+conv-13216cf7-6626-4b0d-a938-46ce65a20701@domain.com",
+			email:    "support+conv-13216cf7-6626-4b0d-a938-46ce65a20701@example.net",
 			expected: "13216cf7-6626-4b0d-a938-46ce65a20701",
 		},
 		{
 			name:     "uppercase UUID v4",
-			email:    "support+conv-13216CF7-6626-4B0D-A938-46CE65A20701@domain.com",
+			email:    "support+conv-13216CF7-6626-4B0D-A938-46CE65A20701@example.net",
 			expected: "13216CF7-6626-4B0D-A938-46CE65A20701",
 		},
 		{
 			name:     "no plus addressing",
-			email:    "support@domain.com",
+			email:    "support@example.net",
 			expected: "",
 		},
 		{
 			name:     "non-conv plus addressing",
-			email:    "support+other@domain.com",
+			email:    "support+other@example.net",
 			expected: "",
 		},
 		{
 			name:     "short non-UUID (user email)",
-			email:    "support+conv-21321@domain.com",
+			email:    "support+conv-21321@example.net",
 			expected: "",
 		},
 		{
 			name:     "invalid UUID format",
-			email:    "support+conv-abc123-def456@domain.com",
+			email:    "support+conv-abc123-def456@example.net",
 			expected: "",
 		},
 		{
 			name:     "missing 4 in UUID (invalid v4)",
-			email:    "support+conv-13216cf7-6626-ab0d-a938-46ce65a20701@domain.com",
+			email:    "support+conv-13216cf7-6626-ab0d-a938-46ce65a20701@example.net",
 			expected: "",
 		},
 		{
@@ -155,7 +155,7 @@ func TestExtractConvUUID(t *testing.T) {
 		},
 		{
 			name:     "UUID with extra chars",
-			email:    "support+conv-13216cf7-6626-4b0d-a938-46ce65a20701-extra@domain.com",
+			email:    "support+conv-13216cf7-6626-4b0d-a938-46ce65a20701-extra@example.net",
 			expected: "",
 		},
 		{
@@ -431,8 +431,8 @@ func TestHTML2TextMarkdownLinks(t *testing.T) {
 		},
 		{
 			name: "linked image becomes bare url",
-			html: `<a href="https://x.io"><img src="cid:1" alt="Banner"></a>`,
-			want: "https://x.io",
+			html: `<a href="https://example.net"><img src="cid:1" alt="Banner"></a>`,
+			want: "https://example.net",
 		},
 		{
 			name: "bold kept as markdown",

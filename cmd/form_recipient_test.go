@@ -23,14 +23,28 @@ func TestFormRecipientConfig(t *testing.T) {
 	ko = koanf.New(".")
 	defer func() { ko = previous }()
 	config := initFormRecipients()
-	if config.DB != nil || len(config.TechnicalSenders) != 1 || config.TechnicalSenders[0] != "bestellung@pixelfotoexpress.de" {
-		t.Fatal("unsafe defaults")
+	if config.DB != nil || len(config.TechnicalSenders) != 0 {
+		t.Fatal("missing configuration must not create implicit technical senders")
+	}
+	ko.Set("form_recipients.technical_senders", []string{})
+	if empty := initFormRecipients(); len(empty.TechnicalSenders) != 0 || empty.DB != nil {
+		t.Fatal("explicitly empty configuration must not enable an implicit sender")
+	}
+	ko.Set("form_recipients.technical_senders", "forms@example.org")
+	if scalar := initFormRecipients(); len(scalar.TechnicalSenders) != 0 || scalar.DB != nil {
+		t.Fatal("a scalar must not become an implicit sender list")
 	}
 	ko.Set("form_recipients.technical_senders", []string{"forms@example.com"})
 	ko.Set("form_recipients.database_dsn", "postgres://readonly:synthetic@127.0.0.1:1/forms?connect_timeout=1&sslmode=disable")
 	config = initFormRecipients()
 	if config.DB == nil || config.TechnicalSenders[0] != "forms@example.com" || config.DB.Stats().MaxOpenConnections != 2 {
 		t.Fatal("configuration ignored")
+	}
+	config.DB.Close()
+	ko.Set("form_recipients.technical_senders", []string{})
+	config = initFormRecipients()
+	if config.DB == nil || len(config.TechnicalSenders) != 0 {
+		t.Fatal("an integration database must not create implicit technical senders")
 	}
 	config.DB.Close()
 }
@@ -43,7 +57,7 @@ func TestFormRecipientDetailAuthorization(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manager, err := conversation.New(nil, lang, nil, nil, nil, nil, users, nil, nil, nil, nil, nil, nil, nil, nil, conversation.Opts{DB: db, Lo: &lo, FormRecipients: &conversation.FormRecipients{DB: db, TechnicalSenders: []string{"bestellung@pixelfotoexpress.de"}}})
+	manager, err := conversation.New(nil, lang, nil, nil, nil, nil, users, nil, nil, nil, nil, nil, nil, nil, nil, conversation.Opts{DB: db, Lo: &lo, FormRecipients: &conversation.FormRecipients{DB: db, TechnicalSenders: []string{"form-sender@example.org"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +68,7 @@ func TestFormRecipientDetailAuthorization(t *testing.T) {
 	app := &App{ctx: context.Background(), conversation: manager, user: users, authz: enforcer, lo: &lo, i18n: lang}
 	db.MustExec(`CREATE TABLE mail_events(conversation_uuid text,message_uuid text,is_form boolean,direction text,sender_email text);
  CREATE TABLE cases(conversation_uuid text,customer_email text);
- UPDATE users SET email='bestellung@pixelfotoexpress.de' WHERE id=105;
+ UPDATE users SET email='form-sender@example.org' WHERE id=105;
  INSERT INTO roles(name,permissions) VALUES('Form employee',ARRAY['conversations:read','conversations:read_assigned','conversations:read_all','messages:write']);
  INSERT INTO user_roles(user_id,role_id) SELECT u.id,r.id FROM users u CROSS JOIN roles r WHERE u.id IN(101,102) AND r.name='Form employee'`)
 	var uuid, original string

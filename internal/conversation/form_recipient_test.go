@@ -2,19 +2,21 @@ package conversation
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"testing"
 
 	"github.com/abhinavxd/libredesk/internal/conversation/models"
 	"github.com/abhinavxd/libredesk/internal/template"
+	"github.com/abhinavxd/libredesk/internal/testutil"
 	"github.com/jmoiron/sqlx"
 	"github.com/lib/pq"
 	"github.com/volatiletech/null/v9"
 )
 
 func TestFormAddressValidation(t *testing.T) {
-	for _, value := range []string{"", "broken", "a@example.com,b@example.com", "Name <a@example.com>", "a@example.com\r\nBcc:x@example.com", "BESTELLUNG@pixelfotoexpress.de"} {
-		if _, err := validFormAddress(value, []string{"bestellung@pixelfotoexpress.de"}); err == nil {
+	for _, value := range []string{"", "broken", "a@example.com,b@example.com", "Name <a@example.com>", "a@example.com\r\nBcc:x@example.com", "form-sender@example.org"} {
+		if _, err := validFormAddress(value, []string{"form-sender@example.org"}); err == nil {
 			t.Fatalf("accepted %q", value)
 		}
 	}
@@ -27,7 +29,7 @@ func TestFormRecipientResolutionAndTransport(t *testing.T) {
 	m := emailThreadFixture(t, "form_recipient")
 	m.db.MustExec(`CREATE TABLE mail_events(conversation_uuid text,message_uuid text,is_form boolean,direction text,sender_email text);
  CREATE TABLE cases(conversation_uuid text,customer_email text)`)
-	m.formRecipients = &FormRecipients{DB: m.db, TechnicalSenders: []string{"bestellung@pixelfotoexpress.de"}}
+	m.formRecipients = &FormRecipients{DB: m.db, TechnicalSenders: []string{"form-sender@example.org"}}
 	transport := &manualSendInbox{fail: true} // Stop after captured SMTP, before unrelated SLA/feedback processing.
 	m.inboxStore = manualSendInboxes{transport: transport}
 	m.userStore = manualSendUsers{}
@@ -54,8 +56,8 @@ func TestFormRecipientResolutionAndTransport(t *testing.T) {
 	makeForm := func(name string) models.Message {
 		in := importMail(t, m, threadMail(name+"@example.test", ""))
 		// Two forms deliberately share the unchanged technical contact.
-		m.db.MustExec(`UPDATE users SET email='bestellung@pixelfotoexpress.de' WHERE id=105`)
-		m.db.MustExec(`UPDATE conversation_messages SET meta=jsonb_set(meta,'{from}','["bestellung@pixelfotoexpress.de"]'::jsonb) WHERE uuid=$1`, in.UUID)
+		m.db.MustExec(`UPDATE users SET email='form-sender@example.org' WHERE id=105`)
+		m.db.MustExec(`UPDATE conversation_messages SET meta=jsonb_set(meta,'{from}','["form-sender@example.org"]'::jsonb) WHERE uuid=$1`, in.UUID)
 		return in
 	}
 	first := makeForm("contact-form")
@@ -89,7 +91,7 @@ func TestFormRecipientResolutionAndTransport(t *testing.T) {
 		if e == nil || !got.Managed || !got.Blocked || got.Email != "" {
 			t.Fatalf("not blocked: %+v %v", got, e)
 		}
-		if _, e = m.QueueReply(nil, 102, 101, 105, in.ConversationUUID, "test", []string{"bestellung@pixelfotoexpress.de"}, nil, nil, nil); e == nil {
+		if _, e = m.QueueReply(nil, 102, 101, 105, in.ConversationUUID, "test", []string{"form-sender@example.org"}, nil, nil, nil); e == nil {
 			t.Fatal("queue accepted unsafe form")
 		}
 		checkManual(in)
@@ -148,7 +150,7 @@ func TestFormRecipientResolutionAndTransport(t *testing.T) {
 	if e != nil || got.Email != "first@example.com" {
 		t.Fatal(got, e)
 	}
-	for _, bad := range []string{"", "not email", "bestellung@pixelfotoexpress.de", "Name <first@example.com>", "a@example.com\nBcc:b@example.com"} {
+	for _, bad := range []string{"", "not email", "form-sender@example.org", "Name <first@example.com>", "a@example.com\nBcc:b@example.com"} {
 		m.db.MustExec(`UPDATE mail_events SET sender_email=$1 WHERE message_uuid=$2 AND direction='inbound'`, bad, first.UUID)
 		checkBlocked(first)
 	}
@@ -172,7 +174,7 @@ func TestFormRecipientResolutionAndTransport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.db.MustExec(`UPDATE conversation_messages SET meta='{"to":["bestellung@pixelfotoexpress.de"]}' WHERE uuid=$1`, legacy.UUID)
+	m.db.MustExec(`UPDATE conversation_messages SET meta='{"to":["form-sender@example.org"]}' WHERE uuid=$1`, legacy.UUID)
 	legacy = loadPending(legacy.UUID)
 	before := len(transport.sent)
 	m.sendOutgoingMessage(legacy)
@@ -208,7 +210,7 @@ func TestFormRecipientResolutionAndTransport(t *testing.T) {
 	}
 	var shared string
 	m.db.Get(&shared, `SELECT email FROM users WHERE id=105`)
-	if shared != "bestellung@pixelfotoexpress.de" {
+	if shared != "form-sender@example.org" {
 		t.Fatal("shared contact changed")
 	}
 	m.db.MustExec(`UPDATE users SET email='contact@example.com' WHERE id=105`)
@@ -234,5 +236,145 @@ func TestFormRecipientResolutionAndTransport(t *testing.T) {
 	m.sendOutgoingMessage(note)
 	if len(transport.sent) != before {
 		t.Fatal("note reached transport")
+	}
+	// Losing configuration cannot release a previously queued email to SMTP.
+	m.formRecipients = &FormRecipients{}
+	var messageCount int
+	if err := m.db.Get(&messageCount, `SELECT count(*) FROM conversation_messages`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = m.QueueReply(nil, 102, 101, 105, normal.ConversationUUID, "unconfirmed", []string{"ordinary@example.com"}, nil, nil, nil); err == nil {
+		t.Fatal("missing configuration accepted an unconfirmed email")
+	}
+	var afterCount int
+	if err := m.db.Get(&afterCount, `SELECT count(*) FROM conversation_messages`); err != nil {
+		t.Fatal(err)
+	}
+	if afterCount != messageCount {
+		t.Fatal("rejected reply inserted a message")
+	}
+	normalReply = loadPending(normalReply.UUID)
+	before = len(transport.sent)
+	m.sendOutgoingMessage(normalReply)
+	if len(transport.sent) != before {
+		t.Fatal("configuration loss released a queued message to SMTP")
+	}
+	saved, err = m.GetMessage(normalReply.UUID)
+	review.Required = false
+	review.To = nil
+	if err != nil || json.Unmarshal(saved.Meta, &review) != nil || !review.Required || saved.Status != models.MessageStatusFailed {
+		t.Fatal("missing configuration must persist failed/review-required status")
+	}
+	chosen := []string{"explicit@example.org"}
+	confirmedMeta := map[string]any{RecipientConfirmationKey: ConfirmReplyRecipients(101, chosen, nil, nil)}
+	confirmed, err := m.QueueReply(nil, 102, 101, 105, normal.ConversationUUID, "confirmed", chosen, nil, nil, confirmedMeta)
+	if err != nil {
+		t.Fatal("explicit employee decision blocked", err)
+	}
+	confirmed = loadPending(confirmed.UUID)
+	m.sendOutgoingMessage(confirmed)
+	if len(transport.sent) != before+1 || !slices.Equal(transport.sent[before].To, chosen) {
+		t.Fatal("explicit employee recipients were changed or blocked")
+	}
+	privateAfterLoss, err := m.SendPrivateNote(nil, 101, first.ConversationUUID, "private after configuration loss", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before = len(transport.sent)
+	m.sendOutgoingMessage(privateAfterLoss)
+	if len(transport.sent) != before {
+		t.Fatal("private note entered SMTP after configuration loss")
+	}
+
+}
+
+func TestFormRecipientUnconfiguredFailsClosed(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		senders []string
+	}{
+		{"missing", nil},
+		{"empty", []string{}},
+		{"blank", []string{" \t"}},
+		{"invalid", []string{"not-an-address"}},
+		{"display_name", []string{"Form <forms@example.org>"}},
+		{"header_injection", []string{"forms@example.org\r\nBcc:other@example.net"}},
+		{"partially_valid", []string{"forms@example.org", ""}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, calls := testutil.FaultDB(t, errors.New("SYNTHETIC_UNEXPECTED_QUERY"))
+			m := &Manager{db: db, formRecipients: &FormRecipients{DB: db, TechnicalSenders: tc.senders}}
+			got, err := m.ResolveReplyRecipient("synthetic-conversation")
+			if err == nil || !got.Managed || !got.Blocked || got.Email != "" {
+				t.Fatal("unconfigured form resolution must fail closed")
+			}
+			for _, to := range [][]string{{"forms@example.org"}, {"customer@example.net"}, {"first@example.org", "second@example.com"}} {
+				if err := m.checkFormRecipientDecision("synthetic-conversation", 101, to, nil, nil, nil); !errors.Is(err, errRecipientReview) {
+					t.Fatal("unconfirmed reply must require recipient review")
+				}
+			}
+			if calls.Load() != 0 {
+				t.Fatal("missing configuration must not query local or integration databases")
+			}
+		})
+	}
+	if !configuredTechnicalSenders([]string{" forms@example.org ", "SECOND@EXAMPLE.NET"}) {
+		t.Fatal("valid explicitly configured senders must preserve whitespace/case compatibility")
+	}
+}
+
+func TestFormRecipientUnconfiguredConfirmationBinding(t *testing.T) {
+	to, cc, bcc := []string{"chosen@example.org"}, []string{"copy@example.net"}, []string{"blind@example.com"}
+	for _, tc := range []struct {
+		name         string
+		actor        int
+		confirmation RecipientConfirmation
+		valid        bool
+	}{
+		{"exact_employee_decision", 101, ConfirmReplyRecipients(101, to, cc, bcc), true},
+		{"missing", 101, RecipientConfirmation{}, false},
+		{"different_actor", 102, ConfirmReplyRecipients(101, to, cc, bcc), false},
+		{"zero_actor", 0, ConfirmReplyRecipients(0, to, cc, bcc), false},
+		{"changed_to", 101, ConfirmReplyRecipients(101, []string{"other@example.org"}, cc, bcc), false},
+		{"changed_cc", 101, ConfirmReplyRecipients(101, to, nil, bcc), false},
+		{"changed_bcc", 101, ConfirmReplyRecipients(101, to, cc, nil), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := &Manager{formRecipients: &FormRecipients{}}
+			raw, err := json.Marshal(map[string]any{RecipientConfirmationKey: tc.confirmation})
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = m.checkFormRecipientDecision("synthetic-conversation", tc.actor, to, cc, bcc, raw)
+			if (err == nil) != tc.valid {
+				t.Fatal("recipient confirmation binding changed")
+			}
+		})
+	}
+	m := &Manager{formRecipients: &FormRecipients{}}
+	if err := m.checkFormRecipientDecision("synthetic-conversation", 101, to, cc, bcc, json.RawMessage(`{"recipient_confirmation":`)); !errors.Is(err, errRecipientReview) {
+		t.Fatal("malformed metadata must not authorize delivery")
+	}
+	for _, bad := range [][]string{nil, {"broken"}, {"chosen@example.org\r\nBcc:other@example.net"}} {
+		if validateReplyRecipients(bad, nil, nil) == nil {
+			t.Fatal("general recipient validation weakened")
+		}
+	}
+}
+
+func TestFormRecipientConfiguredProtectionUnchanged(t *testing.T) {
+	senders := []string{" forms@example.org ", "SECOND@EXAMPLE.NET"}
+	for _, raw := range []string{"FORMS@EXAMPLE.ORG", " second@example.net "} {
+		if _, err := validFormAddress(raw, senders); err == nil {
+			t.Fatal("explicit technical senders must still be rejected case-insensitively")
+		}
+	}
+	db, calls := testutil.FaultDB(t, errors.New("SYNTHETIC_ORIGIN_FAILURE"))
+	m := &Manager{db: db, formRecipients: &FormRecipients{TechnicalSenders: senders}}
+	if err := m.checkFormRecipientDecision("synthetic-conversation", 101, []string{"customer@example.com"}, nil, nil, nil); err != nil || calls.Load() != 0 {
+		t.Fatal("ordinary explicitly selected recipients changed with valid configuration")
+	}
+	if err := m.checkFormRecipientDecision("synthetic-conversation", 101, []string{"forms@example.org"}, nil, nil, nil); err == nil || calls.Load() != 1 {
+		t.Fatal("technical-only recipient must retain local origin/error protection")
 	}
 }

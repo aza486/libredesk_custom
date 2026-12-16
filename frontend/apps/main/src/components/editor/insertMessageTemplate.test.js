@@ -11,7 +11,7 @@ const create = (content = '') =>
   (editor = new Editor({ extensions: [StarterKit, Underline, Link], content }))
 afterEach(() => editor?.destroy())
 const sample =
-  '<p>Sehr geehrte/r [Name],</p><p>Vielen Dank.<br>Gelangensbestätigung</p><ul><li><strong>Einfache Abrechnung</strong> – <em>monatlich</em> <u>Details</u></li></ul><ol><li>Erster Punkt</li></ol><p><a href="https://www.pixelfoto-express.de/scan-und-film/filmentwicklung">Informationen und Preise</a></p>'
+  '<p>Sehr geehrte/r [Name],</p><p>Vielen Dank.<br>Gelangensbestätigung</p><ul><li><strong>Einfache Abrechnung</strong> – <em>monatlich</em> <u>Details</u></li></ul><ol><li>Erster Punkt</li></ol><p><a href="https://www.example.org/scan-und-film/filmentwicklung">Informationen und Preise</a></p>'
 test('inserts formatted paragraphs, links and manual placeholders into an empty editor', () => {
   create()
   expect(insertMessageTemplate(editor, sample, null)).toBe(true)
@@ -24,7 +24,7 @@ test('inserts formatted paragraphs, links and manual placeholders into an empty 
     '<u>',
     '<ul>',
     '<ol>',
-    'https://www.pixelfoto-express.de/scan-und-film/filmentwicklung'
+    'https://www.example.org/scan-und-film/filmentwicklung'
   ])
     expect(html).toContain(part)
   expect(editor.getText()).toContain('Informationen und Preise')
@@ -62,6 +62,6 @@ test('preserves both full development examples, long lists and all paragraphs', 
   expect(editor.getText()).toContain('[Name]')
   expect((html.match(/<li>/g) || []).length).toBe(7)
   expect((html.match(/<strong>/g) || []).length).toBe(7)
-  expect(html).toContain('href="https://www.pixelfoto-express.de/scan-und-film/filmentwicklung"')
+  expect(html).toContain('href="https://www.example.org/scan-und-film/filmentwicklung"')
   expect((html.match(/<p>/g) || []).length).toBeGreaterThan(18)
 })

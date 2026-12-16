@@ -70,7 +70,7 @@ func TestExtractUUID(t *testing.T) {
 		},
 		{
 			name:     "Valid UUID in email References header",
-			input:    "<550e8400-e29b-41d4-a716-446655440000.12345@domain.com> <another-id@domain.com>",
+			input:    "<550e8400-e29b-41d4-a716-446655440000.12345@example.net> <another-id@example.net>",
 			expected: "550e8400-e29b-41d4-a716-446655440000",
 		},
 		{

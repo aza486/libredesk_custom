@@ -253,6 +253,9 @@ runtime_main() {
   runtime_phase runtime-inputs
   cp ./libredesk "$runtime/libredesk"
   cp config.sample.toml "$runtime/config.toml"
+  # Explicit synthetic test configuration; the application has no sender fallback.
+  sed -i 's/^technical_senders = \[\]$/technical_senders = ["form-sender@example.org"]/' "$runtime/config.toml"
+  grep -Fxq 'technical_senders = ["form-sender@example.org"]' "$runtime/config.toml"
   mkdir "$runtime/uploads"
   # Only generated CI configuration and the packed binary enter the runtime directory.
   common=(--network "$network" --label pixeldesk.ci="$identity" --workdir /work

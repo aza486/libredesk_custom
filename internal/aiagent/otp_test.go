@@ -157,7 +157,7 @@ func TestClearConversationVerified(t *testing.T) {
 // contact's email being rewritten from a sibling conversation.
 func TestVerifiedDoesNotSurviveEmailRebind(t *testing.T) {
 	m, _ := newOTPTestManager(t)
-	const convA, attacker, victim = "conv-a", "attacker@evil.com", "victim@example.com"
+	const convA, attacker, victim = "conv-a", "attacker@attacker.example.net", "victim@example.com"
 
 	if err := m.storePendingOTP(convA, "123456", attacker); err != nil {
 		t.Fatal(err)

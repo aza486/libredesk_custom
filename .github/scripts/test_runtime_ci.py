@@ -464,7 +464,7 @@ test -z "$(jobs -pr)"
             (target / "libredesk").write_text("SYNTHETIC_NOT_EXECUTED")
             (target / "libredesk").chmod(0o700)
             (target / "Dockerfile").write_text("FROM alpine:3.24.4\n")
-            (target / "config.sample.toml").write_text("# SYNTHETIC_NOT_LOADED\n")
+            (target / "config.sample.toml").write_text("[form_recipients]\ntechnical_senders = []\n")
             result = self.shell('''
 cd ''' + directory + '''
 export GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted RUNNER_OS=Linux RUNNER_ARCH=X64
@@ -475,6 +475,9 @@ export CYPRESS_SYSTEM_PASSWORD=SYNTHETIC_TEST_ONLY_PASSWORD
 export LIBREDESK_SYSTEM_USER_PASSWORD="$CYPRESS_SYSTEM_PASSWORD"
 timeout() { shift; "$@"; }
 docker() {
+  if [[ "$1" == run && "$*" == *' --workdir /work '* ]]; then
+    grep -Fxq 'technical_senders = ["form-sender@example.org"]' "$runtime/config.toml" || return 37
+  fi
   if [[ "$*" == *--version* ]]; then printf 'v0.0.0-ci.7 (#abcdef synthetic)\n';
   elif [[ "$*" == *redis-cli* ]]; then printf 'PONG\n';
   elif [[ "$*" == *psql* ]]; then printf '1\n';

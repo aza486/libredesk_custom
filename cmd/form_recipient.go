@@ -9,9 +9,6 @@ import (
 
 func initFormRecipients() *conversation.FormRecipients {
 	senders := ko.Strings("form_recipients.technical_senders")
-	if len(senders) == 0 {
-		senders = []string{"bestellung@pixelfotoexpress.de"}
-	}
 	config := &conversation.FormRecipients{TechnicalSenders: senders}
 	if dsn := ko.String("form_recipients.database_dsn"); dsn != "" {
 		db, err := sqlx.Open("postgres", dsn)

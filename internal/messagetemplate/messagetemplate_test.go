@@ -32,11 +32,11 @@ func TestValidationAndHTMLSafety(t *testing.T) {
 			t.Errorf("invalid input accepted: %.20q: %v", in.Content, err)
 		}
 	}
-	safe, err := Validate(Input{Name: " Geschäftskundenkonditionen ", Scope: "personal", Content: `<p>Sehr geehrte/r [Name],<br>Danke.</p><ul><li><strong>Vorteile</strong> <em>Kursiv</em> <u>Unterstrichen</u></li></ul><ol start="2"><li>Nummeriert</li></ol><p><a href="https://www.pixelfoto-express.de/scan-und-film/filmentwicklung" onclick="evil()">Preise</a><a href="javascript:evil()">Bad</a><img src="https://example.com/x" onerror="evil()"><script>evil()</script><iframe src="https://evil.test"></iframe>{{ inert }}</p>`})
+	safe, err := Validate(Input{Name: " Geschäftskundenkonditionen ", Scope: "personal", Content: `<p>Sehr geehrte/r [Name],<br>Danke.</p><ul><li><strong>Vorteile</strong> <em>Kursiv</em> <u>Unterstrichen</u></li></ul><ol start="2"><li>Nummeriert</li></ol><p><a href="https://www.example.org/scan-und-film/filmentwicklung" onclick="evil()">Preise</a><a href="javascript:evil()">Bad</a><img src="https://example.com/x" onerror="evil()"><script>evil()</script><iframe src="https://evil.test"></iframe>{{ inert }}</p>`})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"[Name]", "<br>", "<strong>", "<em>", "<u>", "<ul>", "<ol", `start="2"`, `href="https://www.pixelfoto-express.de/scan-und-film/filmentwicklung"`, "{{ inert }}"} {
+	for _, want := range []string{"[Name]", "<br>", "<strong>", "<em>", "<u>", "<ul>", "<ol", `start="2"`, `href="https://www.example.org/scan-und-film/filmentwicklung"`, "{{ inert }}"} {
 		if !strings.Contains(safe.Content, want) {
 			t.Errorf("lost %s in %s", want, safe.Content)
 		}

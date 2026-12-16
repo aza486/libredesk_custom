@@ -95,7 +95,7 @@ func TestGoIMAPMessageIDParsing(t *testing.T) {
 		{"<normal@example.com>", "normal@example.com", "normal@example.com", "normal message ID"},
 		{"<malformed@@example.com>", "", "malformed@@example.com", "double @ - IMAP fails, fallback works"},
 		{"<001c01d710db$a8137a50$f83a6ef0$@jones.smith@example.com>", "", "001c01d710db$a8137a50$f83a6ef0$@jones.smith@example.com", "mailcow-style - IMAP fails, fallback works"},
-		{"<test@@@domain.com>", "", "test@@@domain.com", "triple @ - IMAP fails, fallback works"},
+		{"<test@@@example.net>", "", "test@@@example.net", "triple @ - IMAP fails, fallback works"},
 		{"  <abc123@example.com>  ", "abc123@example.com", "abc123@example.com", "with whitespace - both handle correctly"},
 		{"abc123@example.com", "", "abc123@example.com", "no angle brackets - IMAP fails, fallback works"},
 		{"", "", "", "empty input"},
@@ -359,7 +359,7 @@ func TestEdgeCasesMessageID(t *testing.T) {
 		{
 			name: "no Message-ID header",
 			email: `From: test@example.com
-To: inbox@test.com
+To: inbox@example.com
 Subject: Test
 
 Body`,
@@ -368,18 +368,18 @@ Body`,
 		{
 			name: "malformed header syntax",
 			email: `From: test@example.com
-Message-ID: malformed-no-brackets@@domain.com
-To: inbox@test.com
+Message-ID: malformed-no-brackets@@example.net
+To: inbox@example.com
 
 Body`,
-			expected: "malformed-no-brackets@@domain.com",
+			expected: "malformed-no-brackets@@example.net",
 		},
 		{
 			name: "multiple Message-ID headers (first wins)",
 			email: `From: test@example.com
 Message-ID: <first@example.com>
 Message-ID: <second@@example.com>
-To: inbox@test.com
+To: inbox@example.com
 
 Body`,
 			expected: "first@example.com",

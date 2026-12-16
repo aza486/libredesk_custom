@@ -1271,9 +1271,9 @@ pool_size = 10
 driver = "smtp"
 host = "smtp.gmail.com"
 port = 587
-username = "your_email@gmail.com"
+username = "your_email@example.com"
 password = "your_app_password"
-from_address = "noreply@yourcompany.com"
+from_address = "noreply@example.org"
 from_name = "Your Company Support"
 
 [storage]
@@ -1328,7 +1328,7 @@ burst_size = 100
 cleanup_interval = "1m"
 
 [cors]
-allowed_origins = ["http://localhost:3000", "https://yourcompany.com"]
+allowed_origins = ["http://localhost:3000", "https://example.org"]
 allowed_methods = ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
 allowed_headers = ["Content-Type", "Authorization", "X-Requested-With"]
 exposed_headers = ["X-Total-Count"]
