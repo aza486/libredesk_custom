@@ -17,6 +17,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "static/public/logo.svg"
+FAVICON_SOURCE = ROOT / "scripts/branding/favicon.svg"
 PNG_TARGETS = {
     "frontend/public/logo.png": (256, 256, 0),
     "static/public/logo.png": (256, 256, 0),
@@ -28,14 +29,14 @@ ICO_TARGETS = ("frontend/public/favicon.ico", "static/public/favicon.ico")
 ICON_SIZES = (16, 32, 48, 64, 128, 256)
 
 
-def checked_svg(data):
+def checked_svg(data, geometry="0 0 509.36 346.57"):
     if b"<!" in data:
         raise ValueError("SVG declarations/entities/comments are not allowed")
     root = ET.fromstring(data)
     ns = "{http://www.w3.org/2000/svg}"
     allowed = {"svg", "defs", "style", "g", "path"}
     attrs = {"id", "data-name", "viewBox", "class", "d"}
-    if root.tag != ns + "svg" or root.get("viewBox") != "0 0 509.36 346.57":
+    if root.tag != ns + "svg" or root.get("viewBox") != geometry:
         raise ValueError("Unexpected SVG geometry")
     for elem in root.iter():
         if elem.tag not in {ns + name for name in allowed} or set(elem.attrib) - attrs:
@@ -66,7 +67,7 @@ class Rectangle(C.Structure):
     _fields_ = [(name, C.c_double) for name in ("x", "y", "width", "height")]
 
 
-def render_all(data):
+def render_all(data, *, png_targets=True, ico_targets=True):
     svg = library("rsvg-2")
     cairo = library("cairo")
     objects = library("gobject-2.0")
@@ -109,7 +110,9 @@ def render_all(data):
             destroy_surface(surface)
 
     try:
-        outputs = {path: png(*spec) for path, spec in PNG_TARGETS.items()}
+        outputs = {path: png(*spec) for path, spec in PNG_TARGETS.items()} if png_targets else {}
+        if not ico_targets:
+            return outputs
         icons = [png(size, size) for size in ICON_SIZES]
         ico = bytearray(struct.pack("<HHH", 0, 1, len(icons)))
         offset = 6 + 16 * len(icons)
@@ -130,13 +133,14 @@ def main():
     group.add_argument("--write", action="store_true")
     group.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    if not (ROOT / "go.mod").is_file() or not (ROOT / "frontend/public").is_dir() or SOURCE.is_symlink():
+    if not (ROOT / "go.mod").is_file() or not (ROOT / "frontend/public").is_dir() or SOURCE.is_symlink() or FAVICON_SOURCE.is_symlink():
         parser.error("Expected PixelDesk source checkout and regular SVG")
     targets = [ROOT / path for path in (*PNG_TARGETS, *ICO_TARGETS)]
     for target in targets:
         if target.is_symlink() or target.parent.resolve() != target.parent or (target.exists() and not target.is_file()):
             parser.error("Refusing unsafe asset target")
-    outputs = render_all(checked_svg(SOURCE.read_bytes()))
+    outputs = render_all(checked_svg(SOURCE.read_bytes()), ico_targets=False)
+    outputs.update(render_all(checked_svg(FAVICON_SOURCE.read_bytes(), "0 0 482.51 387.76"), png_targets=False))
     failures = []
     for name, data in outputs.items():
         target = ROOT / name
