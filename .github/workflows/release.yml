@@ -1,0 +1,126 @@
+name: Release Build
+
+on:
+  push:
+    branches:
+      - feature/continuous-delivery
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-build-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GOTOOLCHAIN: local
+  GOFLAGS: -mod=readonly
+  GOMAXPROCS: '2'
+  NODE_OPTIONS: --max-old-space-size=4096
+  CYPRESS_INSTALL_BINARY: '0'
+
+jobs:
+  build:
+    name: Release / Build and verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          package_json_file: frontend/package.json
+          run_install: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .node-version
+          check-latest: false
+          package-manager-cache: false
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Setup Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+          check-latest: false
+          cache: true
+
+      - name: Verify toolchains
+        run: |
+          node .github/scripts/check-frontend-toolchain.mjs
+          test "$(go env GOVERSION)" = "go$(awk '$1 == "go" {print $2}' go.mod)"
+          test "$(go env GOOS)/$(go env GOARCH)" = linux/amd64
+          go mod download
+          go mod verify
+
+      - name: Resolve release version
+        run: |
+          BASE_VERSION=$(cat RELEASE_VERSION)
+
+          [[ "$BASE_VERSION" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+
+          VERSION="${BASE_VERSION}-dev"
+          test "$(make -s print-version)" = "$VERSION"
+
+          echo "PIXELDESK_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "Building PixelDesk $VERSION"
+
+      - name: Build PixelDesk
+        run: |
+          export GOBIN="$RUNNER_TEMP/pixeldesk-tools"
+          mkdir -p "$GOBIN"
+          make build STUFFBIN="$GOBIN/stuffbin"
+
+      - name: Verify packed assets
+        run: |
+          go run .github/scripts/verify-runtime-assets.go ./libredesk
+          git diff --exit-code -- go.mod go.sum frontend/pnpm-lock.yaml
+
+      - name: Build Docker image
+        run: |
+          docker build \
+            --platform linux/amd64 \
+            --label "org.opencontainers.image.title=PixelDesk" \
+            --label "org.opencontainers.image.version=$PIXELDESK_VERSION" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            -t pixeldesk:cd-smoke .
+
+      - name: Verify Docker image
+        run: |
+          BUILD=$(docker run --rm --network none \
+            pixeldesk:cd-smoke ./libredesk --version)
+
+          echo "$BUILD"
+
+          grep -F -- "$PIXELDESK_VERSION" <<< "$BUILD"
+          grep -F -- "$(git rev-parse --short HEAD)" <<< "$BUILD"
+
+          docker image inspect pixeldesk:cd-smoke \
+            --format 'Image={{.Id}} Size={{.Size}} Architecture={{.Architecture}}'
+
+      - name: Build summary
+        run: |
+          {
+            echo "## PixelDesk release build"
+            echo ""
+            echo "- Version: $PIXELDESK_VERSION"
+            echo "- Commit: $GITHUB_SHA"
+            echo "- Platform: linux/amd64"
+            echo "- Packed assets: verified"
+            echo "- Docker image: verified"
+            echo "- Registry publication: disabled"
+          } >> "$GITHUB_STEP_SUMMARY"
