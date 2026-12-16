@@ -96,21 +96,60 @@ def check_go(messages, code, version, go_version="go1.27.5"):
     return {"blocking": len(reachable), "affected_not_proven_reachable": len(affected - reachable)}
 
 
-def check_pnpm(report, code):
+
+def pnpm_exceptions(policy, today=None):
+    """One maintainer-approved, exact Zod finding; never a severity-wide waiver."""
+    today = today or dt.datetime.now(dt.timezone.utc).date()
+    require(set(policy) == {"version", "exceptions"} and policy["version"] == 1)
+    items = policy["exceptions"]
+    require(isinstance(items, list) and len(items) <= 1)
+    allowed = []
+    for item in items:
+        require(isinstance(item, dict) and set(item) == {"scanner", "id", "package", "version", "severity", "paths", "owner", "reason", "approved", "expires", "remediation"})
+        require((item["scanner"], item["id"], item["package"], item["version"], item["severity"]) ==
+                ("pnpm", "GHSA-mrhx-c7xc-m3w5", "zod", "3.25.76", "high"))
+        require(isinstance(item["paths"], list) and len(item["paths"]) == 2 and
+                set(item["paths"]) == {".>zod", ".>@vee-validate/zod>zod"})
+        require(all(isinstance(item[key], str) and item[key].strip() for key in ("owner", "reason", "remediation")))
+        approved, expires = (dt.date.fromisoformat(item[key]) for key in ("approved", "expires"))
+        require(approved <= today < expires <= approved + dt.timedelta(days=90))
+        allowed.append(item)
+    return allowed
+
+
+def pnpm_exception_matches(advisory, item):
+    if (advisory.get("github_advisory_id"), advisory.get("module_name"), advisory.get("severity")) != (item["id"], item["package"], item["severity"]):
+        return False
+    paths = set()
+    for finding in advisory["findings"]:
+        if not isinstance(finding, dict) or finding.get("version") != item["version"]:
+            return False
+        found_paths = finding.get("paths")
+        if not isinstance(found_paths, list) or not found_paths or not all(isinstance(path, str) for path in found_paths):
+            return False
+        paths.update(found_paths)
+    return paths == set(item["paths"])
+
+
+def check_pnpm(report, code, allowed=None):
     require(code in (0, 1) and isinstance(report, dict) and not report.get("error"))
     metadata = report.get("metadata", {}).get("vulnerabilities")
     require(isinstance(metadata, dict) and all(type(metadata.get(s)) is int and metadata[s] >= 0 for s in ("info", "low", "moderate", "high", "critical")))
     advisories = report.get("advisories")
     require(isinstance(advisories, dict))
     counts = dict.fromkeys(("info", "low", "moderate", "high", "critical"), 0)
+    reviewed_risk = 0
     for advisory in advisories.values():
         require(isinstance(advisory, dict) and advisory.get("severity") in counts)
         require(isinstance(advisory.get("findings"), list) and advisory["findings"])
         counts[advisory["severity"]] += 1
+        if advisory["severity"] == "high" and any(pnpm_exception_matches(advisory, item) for item in (allowed or [])):
+            require(reviewed_risk == 0)
+            reviewed_risk += 1
     # Metadata counts dependency paths in some pnpm releases, not unique advisories.
     require(all((metadata[s] > 0) == (counts[s] > 0) for s in counts))
     require((code == 1) == bool(sum(counts.values())))
-    return {"blocking": counts["high"] + counts["critical"], "moderate": counts["moderate"], "low_info": counts["low"] + counts["info"]}
+    return {"blocking": counts["high"] + counts["critical"] - reviewed_risk, "reviewed_risk": reviewed_risk, "moderate": counts["moderate"], "low_info": counts["low"] + counts["info"]}
 
 
 def check_audit_coverage(report, package, lockfile):
@@ -223,7 +262,8 @@ def scan(scanner, root, control, temporary, base=None):
     report = json.loads(result.stdout)
     require(isinstance(report, dict))
     check_audit_coverage(report, package, (temporary / "pnpm-lock.yaml").read_text())
-    return check_pnpm(report, result.returncode)
+    allowed = pnpm_exceptions(json.loads((control / ".github/security/pnpm-exceptions.json").read_text()))
+    return check_pnpm(report, result.returncode, allowed)
 
 
 def main():

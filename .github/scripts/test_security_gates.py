@@ -33,6 +33,17 @@ def pnpm_report(severity="high"):
     return {"advisories": {"synthetic": {"severity": severity, "findings": [{}]}}, "metadata": {"vulnerabilities": counts}}
 
 
+def zod_report(severity="high", version="3.25.76", paths=None, advisory_id="GHSA-mrhx-c7xc-m3w5", package="zod"):
+    report = pnpm_report(severity)
+    report["advisories"]["synthetic"].update(github_advisory_id=advisory_id, module_name=package,
+        findings=[{"version": version, "paths": paths if paths is not None else [".>zod", ".>@vee-validate/zod>zod"]}])
+    return report
+
+
+def zod_policy():
+    return json.loads((Path(__file__).parents[1] / "security/pnpm-exceptions.json").read_text())
+
+
 class SecurityContracts(unittest.TestCase):
     def test_go_reachable_blocks_even_success_exit(self):
         self.assertEqual(gate.check_go(go_report(True), 0, "v1.11.0")["blocking"], 1)
@@ -65,6 +76,88 @@ class SecurityContracts(unittest.TestCase):
         report["advisories"] = {}
         with self.assertRaises(gate.ReportError):
             gate.check_pnpm(report, 1)
+
+    def test_exact_zod_exception_is_visible_and_other_highs_and_criticals_block(self):
+        allowed = gate.pnpm_exceptions(zod_policy(), dt.date(2026, 12, 16))
+        result = gate.check_pnpm(zod_report(), 1, allowed)
+        self.assertEqual((result["blocking"], result["reviewed_risk"]), (0, 1))
+        self.assertEqual(gate.check_pnpm(zod_report(), 1)["blocking"], 1)
+        for severity in ("high", "critical"):
+            with self.subTest(severity=severity):
+                report = zod_report()
+                other = zod_report(severity, advisory_id="GHSA-synthetic-other")
+                report["advisories"]["other"] = other["advisories"]["synthetic"]
+                report["metadata"]["vulnerabilities"][severity] += 1
+                result = gate.check_pnpm(report, 1, allowed)
+                self.assertEqual((result["blocking"], result["reviewed_risk"]), (1, 1))
+
+    def test_zod_version_package_severity_id_and_path_changes_never_match(self):
+        allowed = gate.pnpm_exceptions(zod_policy(), dt.date(2026, 12, 16))
+        for changes in ({"version":"3.25.77"}, {"package":"synthetic-other"},
+                        {"severity":"critical"}, {"advisory_id":"GHSA-synthetic-other"},
+                        {"paths":[".>zod"]}, {"paths":[".>zod", ".>@vee-validate/zod>zod", ".>new>zod"]}):
+            with self.subTest(changes=changes):
+                result = gate.check_pnpm(zod_report(**changes), 1, allowed)
+                self.assertEqual((result["blocking"], result["reviewed_risk"]), (1, 0))
+        duplicate = zod_report()
+        duplicate["advisories"]["duplicate"] = duplicate["advisories"]["synthetic"]
+        duplicate["metadata"]["vulnerabilities"]["high"] = 2
+        with self.assertRaises(gate.ReportError):
+            gate.check_pnpm(duplicate, 1, allowed)
+        report = zod_report()
+        report["advisories"]["synthetic"]["findings"].append({"version":"4.5.0", "paths":[".>other>zod"]})
+        self.assertEqual(gate.check_pnpm(report, 1, allowed)["blocking"], 1)
+
+    def test_zod_expiry_invalid_scope_duplicate_and_unbounded_policy_fail_closed(self):
+        today = dt.date(2026, 12, 16)
+        for changes in ({"expires":"2026-12-16"}, {"expires":"2027-06-01"},
+                        {"approved":"2026-12-17"}, {"package":"*"}, {"version":"3.*"},
+                        {"severity":"critical"}, {"id":"*"}, {"paths":["*"]},
+                        {"owner":""}, {"reason":""}, {"remediation":""}):
+            policy = zod_policy()
+            policy["exceptions"][0].update(changes)
+            with self.subTest(changes=changes), self.assertRaises((gate.ReportError, ValueError)):
+                gate.pnpm_exceptions(policy, today)
+        with self.assertRaises(gate.ReportError):
+            gate.pnpm_exceptions(zod_policy(), dt.date(2027, 3, 1))
+        policy = zod_policy()
+        policy["exceptions"] *= 2
+        with self.assertRaises(gate.ReportError):
+            gate.pnpm_exceptions(policy, today)
+        self.assertEqual(gate.pnpm_exceptions({"version":1,"exceptions":[]}, today), [])
+
+    def test_zod_exception_never_hides_broken_reports_or_scanner_failures(self):
+        allowed = gate.pnpm_exceptions(zod_policy(), dt.date(2026, 12, 16))
+        for report, code in (({}, 0), (zod_report(), 0), (zod_report(), 2), ({"error":"SYNTHETIC_FAILURE"}, 1)):
+            with self.subTest(code=code), self.assertRaises(gate.ReportError):
+                gate.check_pnpm(report, code, allowed)
+        result = gate.check_pnpm(pnpm_report("moderate"), 1, allowed)
+        self.assertEqual((result["blocking"], result["moderate"], result["reviewed_risk"]), (0, 1, 0))
+
+    def test_trusted_pnpm_scan_loads_exception_without_changing_raw_audit(self):
+        with tempfile.TemporaryDirectory(prefix="pixeldesk-zod-contract-") as temporary:
+            base = Path(temporary)
+            root, control, work = (base / name for name in ("source", "control", "work"))
+            (root / "frontend").mkdir(parents=True)
+            (control / ".github/security").mkdir(parents=True)
+            work.mkdir()
+            (control / ".github/security/tools.json").write_text('{"pnpm":"12.18.0"}')
+            (control / ".github/security/pnpm-exceptions.json").write_text(json.dumps(zod_policy()))
+            (root / "frontend/package.json").write_text('{"dependencies":{"zod":"3.25.76"}}')
+            (root / "frontend/pnpm-lock.yaml").write_text("---\nlockfileVersion: '9.0'\n---\nlockfileVersion: '9.0'\n")
+            report = zod_report()
+            report["metadata"].update(dependencies=1, devDependencies=0, optionalDependencies=0, totalDependencies=1)
+            commands = []
+            def run(args, **kwargs):
+                commands.append(args)
+                return subprocess.CompletedProcess(args, 0 if "--version" in args else 1,
+                    "12.18.0\n" if "--version" in args else json.dumps(report), "")
+            validate = gate.pnpm_exceptions
+            with patch.object(gate, "command", side_effect=run), patch.object(gate, "pnpm_exceptions", side_effect=lambda policy: validate(policy, dt.date(2026, 12, 16))), patch.dict(gate.os.environ, {"GITHUB_EVENT_NAME":"push"}):
+                result = gate.scan("pnpm", root, control, work)
+                self.assertEqual((result["blocking"], result["reviewed_risk"]), (0, 1))
+            self.assertTrue(any("--audit-level=low" in args for args in commands))
+            self.assertFalse(any("--ignore" in arg for args in commands for arg in args))
 
     def test_expired_broad_duplicate_or_unbounded_exceptions_fail(self):
         today = dt.date(2026, 12, 15)

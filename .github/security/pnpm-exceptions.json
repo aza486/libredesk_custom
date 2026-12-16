@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "exceptions": [
+    {
+      "scanner": "pnpm",
+      "id": "GHSA-mrhx-c7xc-m3w5",
+      "package": "zod",
+      "version": "3.25.76",
+      "severity": "high",
+      "paths": [
+        ".>zod",
+        ".>@vee-validate/zod>zod"
+      ],
+      "owner": "aza486 / Daniel Podjapolski",
+      "reason": "Maintainer explicitly defers the validation-stack migration until the PixelDesk roadmap, rebranding and universal installer are complete. Known browser resource-exhaustion risk is accepted only within this exact scope and deadline.",
+      "approved": "2026-12-16",
+      "expires": "2027-03-01",
+      "remediation": "After roadmap completion migrate to a stable compatible validation stack using Zod >=4.6.6 and remove this exception. Deadline still applies if roadmap work is unfinished; no automatic renewal."
+    }
+  ]
+}
