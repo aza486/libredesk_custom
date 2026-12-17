@@ -85,10 +85,59 @@ class ContainerScanWorkflow(unittest.TestCase):
         self.assertIn('File SHA-256 checksums: verified (unsigned)', self.steps['Build summary'])
 
     def test_no_new_write_permissions_or_publish_contract_change(self):
-        self.assertEqual(re.findall(r'^\s+(\w+): write$', self.source, re.M), ['packages'])
+        self.assertEqual(re.findall(r'^\s+(\w+): write$', self.source.split('\n  provenance:')[0], re.M), ['packages'])
         self.assertIn('test "$(docker image inspect "$TARGET" --format \'{{.Id}}\')" = "$LOCAL_ID"', self.source)
         self.assertIn('docker logout ghcr.io', self.source)
         self.assertIn('persist-credentials: false', self.source)
+
+
+class ProvenanceContracts(unittest.TestCase):
+    def check_policy(self, source):
+        build, job = source.split('\n  provenance:')
+        self.assertIn('    needs: build\n', job)
+        for block, expected in (
+            (build, ['contents: read', 'packages: write']),
+            (job, ['contents: read', 'packages: write', 'id-token: write', 'attestations: write']),
+        ):
+            permissions = re.search(
+                r'    permissions:\n((?:      [^\n]+\n)+)', block)[1]
+            self.assertCountEqual(permissions.splitlines(), ['      ' + x for x in expected])
+        for required in ('actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6',
+                         'subject-name: ghcr.io/aza486/pixeldesk\n',
+                         'subject-digest: ${{ needs.build.outputs.digest }}',
+                         'push-to-registry: true', 'create-storage-record: false',
+                         'steps.sign.outputs.bundle-path', '--bundle "$BUNDLE"',
+                         '--repo aza486/libredesk_custom',
+                         '--signer-workflow aza486/libredesk_custom/.github/workflows/release.yml',
+                         '--source-digest "$GITHUB_SHA"', '--predicate-type https://slsa.dev/provenance/v1'):
+            self.assertIn(required, job)
+        verify = job.split('id: verify')[1].split('      - name:')[0]
+        self.assertIn('gh attestation verify "oci://ghcr.io/aza486/pixeldesk@$DIGEST"', verify)
+        self.assertNotRegex(job.split('      - name: Provenance summary')[0], r'if:|continue-on-error|[|][|]')
+
+    def test_signing_policy_and_negative_mutations(self):
+        source = WORKFLOW.read_text()
+        self.check_policy(source)
+        for before, after in [('packages: write', 'packages: write\n      id-token: write'),
+                              ('contents: read', 'contents: write'),
+                              ('attestations: write', 'attestations: read'),
+                              ('gh attestation verify', 'echo skipped')]:
+            with self.subTest(before=before), self.assertRaises(AssertionError):
+                self.check_policy(source.replace(before, after))
+
+    def test_actual_digest_export_rejects_bad_registry_references(self):
+        source = WORKFLOW.read_text()
+        script = 'REGISTRY_DIGEST=' + source.split('          REGISTRY_DIGEST=')[1].split('          echo "GHCR_IMAGE=')[0]
+        image = 'ghcr.io/aza486/pixeldesk'
+        digest = 'sha256:' + 'a' * 64
+        valid = image + '@' + digest
+        for value in (valid, digest, valid[:-1], valid + '0', valid[:-1] + 'g',
+                      image + ':dev@' + digest, 'other@' + digest, valid + '\n' + valid, ''):
+            with self.subTest(value=value), tempfile.NamedTemporaryFile() as output:
+                result = subprocess.run(['bash', '-ec', script], env={
+                    'IMAGE': image, 'DIGEST': value, 'GITHUB_OUTPUT': output.name})
+                self.assertEqual(result.returncode == 0, value == valid)
+                self.assertEqual(output.read(), ('digest=' + digest + '\n').encode() if value == valid else b'')
 
 
 class EvidenceValidation(unittest.TestCase):
