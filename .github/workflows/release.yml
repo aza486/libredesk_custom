@@ -163,6 +163,45 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      - name: Generate and verify SBOM and release integrity files
+        run: |
+          set -euo pipefail
+
+          EVIDENCE_DIR="$RUNNER_TEMP/pixeldesk-release-evidence"
+          mkdir "$EVIDENCE_DIR"
+          IMAGE_ID=$(docker image inspect pixeldesk:cd-smoke --format '{{.Id}}')
+          ARCHITECTURE=$(docker image inspect pixeldesk:cd-smoke --format '{{.Architecture}}')
+
+          # Resolve the smoke-tested tag to its immutable local image ID. Never rebuild or pull.
+          trivy --config "$RUNNER_TEMP/pixeldesk-trivy.yaml" image \
+            --image-src docker --format cyclonedx --list-all-pkgs --timeout 10m \
+            --ignorefile "$RUNNER_TEMP/pixeldesk-trivy.ignore" \
+            --output "$EVIDENCE_DIR/sbom.cdx.json" "$IMAGE_ID"
+
+          cp "$RUNNER_TEMP/pixeldesk-trivy-image.json" "$EVIDENCE_DIR/trivy-image.json"
+          python3 .github/scripts/cd-integrity.py --directory "$EVIDENCE_DIR" \
+            --image-id "$IMAGE_ID" --architecture "$ARCHITECTURE"
+          test "$(docker image inspect pixeldesk:cd-smoke --format '{{.Id}}')" = "$IMAGE_ID"
+
+          (
+            cd "$EVIDENCE_DIR"
+            sha256sum sbom.cdx.json trivy-image.json build-metadata.json > SHA256SUMS
+            sha256sum -c SHA256SUMS
+          )
+          echo "CD_LOCAL_IMAGE_ID=$IMAGE_ID" >> "$GITHUB_ENV"
+
+      - name: Preserve verified SBOM and integrity evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pixeldesk-integrity-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/pixeldesk-release-evidence/sbom.cdx.json
+            ${{ runner.temp }}/pixeldesk-release-evidence/trivy-image.json
+            ${{ runner.temp }}/pixeldesk-release-evidence/build-metadata.json
+            ${{ runner.temp }}/pixeldesk-release-evidence/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Publish development image to GHCR
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -208,7 +247,12 @@ jobs:
             echo "- Platform: linux/amd64"
             echo "- Packed assets: verified"
             echo "- Docker image: verified"
+            echo "- Container Security Gate: passed"
+            echo "- SBOM: CycloneDX JSON 1.7, validated with components"
+            echo "- File SHA-256 checksums: verified (unsigned)"
+            echo "- Evidence artifact: pixeldesk-integrity-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+            echo "- Local image config ID: $CD_LOCAL_IMAGE_ID"
             echo "- Registry publication: successful"
             echo "- Image: $GHCR_IMAGE"
-            echo "- Digest: $GHCR_DIGEST"
+            echo "- Registry manifest digest: $GHCR_DIGEST"
           } >> "$GITHUB_STEP_SUMMARY"
