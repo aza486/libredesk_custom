@@ -26,13 +26,16 @@ env:
 jobs:
   build:
     outputs:
-      digest: ${{ steps.publish.outputs.digest }}
+      transfer: ${{ steps.bind.outputs.transfer }}
+      archive_id: ${{ steps.archive.outputs.artifact-id }}
+      archive_sha: ${{ steps.export.outputs.sha }}
+      image_id: ${{ steps.export.outputs.image }}
+      version: ${{ steps.export.outputs.version }}
       sums_hash: ${{ steps.evidence.outputs.sums_hash }}
       artifact_id: ${{ steps.integrity_upload.outputs.artifact-id }}
     name: Release / Build and verify
     permissions:
       contents: read
-      packages: write
     runs-on: ubuntu-24.04
     timeout-minutes: 40
 
@@ -205,6 +208,83 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Export verified development image
+        id: export
+        run: |
+          test "$(docker image inspect pixeldesk:cd-smoke --format '{{.Id}}')" = "$CD_LOCAL_IMAGE_ID"
+          docker save --output "$RUNNER_TEMP/image.tar" pixeldesk:cd-smoke
+          checksum=$(sha256sum "$RUNNER_TEMP/image.tar")
+          {
+            echo "sha=${checksum%% *}"
+            echo "image=$CD_LOCAL_IMAGE_ID"
+            echo "version=$PIXELDESK_VERSION"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload development image for one day
+        id: archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-dev-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/image.tar
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Bind image transfer to build attempt
+        id: bind
+        env:
+          ARCHIVE_ID: ${{ steps.archive.outputs.artifact-id }}
+          ARCHIVE_SHA: ${{ steps.export.outputs.sha }}
+        run: |
+          echo "transfer=$GITHUB_SHA/$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT/$ARCHIVE_ID/$ARCHIVE_SHA/$CD_LOCAL_IMAGE_ID/$PIXELDESK_VERSION" >> "$GITHUB_OUTPUT"
+
+  publishing:
+    name: Release / Publish verified development image
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
+    env:
+      ARCHIVE_ID: ${{ needs.build.outputs.archive_id }}
+      ARCHIVE_SHA: ${{ needs.build.outputs.archive_sha }}
+      CD_LOCAL_IMAGE_ID: ${{ needs.build.outputs.image_id }}
+      PIXELDESK_VERSION: ${{ needs.build.outputs.version }}
+      TRANSFER: ${{ needs.build.outputs.transfer }}
+    steps:
+      - name: Validate image transfer
+        run: |
+          [[ "$ARCHIVE_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$ARCHIVE_SHA" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$CD_LOCAL_IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$PIXELDESK_VERSION" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-dev$ ]]
+          test "$TRANSFER" = "$GITHUB_SHA/$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT/$ARCHIVE_ID/$ARCHIVE_SHA/$CD_LOCAL_IMAGE_ID/$PIXELDESK_VERSION"
+
+      - name: Download exact image archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.archive_id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/transfer
+          digest-mismatch: error
+
+      - name: Verify and load development image
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/transfer"
+          [[ -f image.tar && ! -L image.tar ]]
+          printf '%s  image.tar\n' "$ARCHIVE_SHA" | sha256sum -c -
+          docker load --input image.tar
+          inspect() {
+            docker image inspect pixeldesk:cd-smoke --format "$1"
+          }
+          test "$(inspect '{{.Id}}')" = "$CD_LOCAL_IMAGE_ID"
+          test "$(inspect '{{.Os}}/{{.Architecture}}')" = linux/amd64
+          test "$(inspect '{{index .Config.Labels "org.opencontainers.image.version"}}')" = "$PIXELDESK_VERSION"
+          test "$(inspect '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$GITHUB_SHA"
+
       - name: Publish development image to GHCR
         id: publish
         env:
@@ -227,7 +307,8 @@ jobs:
 
           LOCAL_ID=$(docker image inspect pixeldesk:cd-smoke --format '{{.Id}}')
 
-          docker tag pixeldesk:cd-smoke "$TARGET"
+          test "$LOCAL_ID" = "$CD_LOCAL_IMAGE_ID"
+          docker tag "$LOCAL_ID" "$TARGET"
           docker push "$TARGET"
 
           docker image rm "$TARGET"
@@ -271,7 +352,7 @@ jobs:
       verification: ${{ steps.verify.outcome }}
       attestation_id: ${{ steps.sign.outputs.attestation-id }}
     name: Release / Sign and verify provenance
-    needs: build
+    needs: publishing
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -280,7 +361,7 @@ jobs:
       id-token: write
       attestations: write
     env:
-      DIGEST: ${{ needs.build.outputs.digest }}
+      DIGEST: ${{ needs.publishing.outputs.digest }}
     steps:
       - name: Validate registry subject and authenticate
         env:
@@ -295,7 +376,7 @@ jobs:
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ghcr.io/aza486/pixeldesk
-          subject-digest: ${{ needs.build.outputs.digest }}
+          subject-digest: ${{ needs.publishing.outputs.digest }}
           push-to-registry: true
           create-storage-record: false
 
@@ -341,7 +422,7 @@ jobs:
 
   release-dry-run:
     name: Release / Preview development evidence
-    needs: [build, provenance]
+    needs: [build, publishing, provenance]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -379,7 +460,7 @@ jobs:
           VERIFY_RESULT: ${{ needs.provenance.outputs.verification }}
           ATTESTATION_ID: ${{ needs.provenance.outputs.attestation_id }}
           ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
-          DIGEST: ${{ needs.build.outputs.digest }}
+          DIGEST: ${{ needs.publishing.outputs.digest }}
           SUMS_HASH: ${{ needs.build.outputs.sums_hash }}
         run: python3 .github/scripts/release_preview.py release-dry-run
 

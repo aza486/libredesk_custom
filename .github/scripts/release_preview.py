@@ -24,6 +24,39 @@ def version(raw, mode):
     return base if mode == 'stable' else base + '-dev'
 
 
+PUBLIC_ASSETS = ('sbom.cdx.json', 'SHA256SUMS', 'build-metadata.json',
+                 'release-manifest.json', 'registry-digest.txt', 'provenance-url.txt',
+                 'release-notes.md')
+
+REQUIRED_CHECKS = (
+    'Go / Format, modules, build, vet',
+    'Go / Unit, PostgreSQL, provider security',
+    'Go / Learning and publisher PostgreSQL',
+    'Go / Learning availability and lifecycle race',
+    'Frontend / lint, Vitest, i18n, branding',
+    'Frontend / packed runtime, Cypress components and E2E',
+    'Security / Required',
+)
+
+
+def stable_plan(raw, *, tag, commit, protected_main_sha, source_ref, checks,
+                collision, build, security, artifacts, provenance, approval):
+    """Pure preflight only. Future trusted control must supply verified evidence."""
+    target = version(raw, 'stable')
+    require(tag == target and source_ref == 'refs/heads/main')
+    require(re.fullmatch('[a-f0-9]{40}', commit) and commit == protected_main_sha)
+    require(collision is False)
+    for check in REQUIRED_CHECKS:
+        require(checks.get(check) == (commit, 'success'))
+    require(build['commit'] == commit and build['mode'] == 'stable')
+    require(build['fresh'] is True and build['version'] == target)
+    digest = build['digest']
+    require(re.fullmatch('sha256:[a-f0-9]{64}', digest))
+    for evidence in (security, artifacts, provenance, approval):
+        require(evidence == (commit, target, digest, 'success'))
+    return PUBLIC_ASSETS
+
+
 def git(*args):
     return subprocess.check_output(['git', *args], text=True).strip()
 
@@ -69,7 +102,7 @@ def preview(raw, directory, output, env):
     proof = f"{repo}/attestations/{env['ATTESTATION_ID']}"
     notes = (f'{count} commits since reachable stable tag {base}. '
              'First PixelDesk release introduction and change highlights pending editorial review.')
-    assets = [*FILES, 'SHA256SUMS']
+    assets = list(PUBLIC_ASSETS)
     manifest = dict(product='PixelDesk', mode='release-dry-run', publishable=False,
                     planned_version=planned, development_version=built, commit=sha,
                     image=IMAGE, registry_digest=digest, platform='linux/amd64',

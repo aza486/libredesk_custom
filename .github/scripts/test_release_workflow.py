@@ -6,6 +6,8 @@ import importlib.util
 import json
 import subprocess
 import tempfile
+import hashlib
+import textwrap
 
 SPEC = importlib.util.spec_from_file_location("cd_integrity", Path(__file__).with_name("cd-integrity.py"))
 integrity = importlib.util.module_from_spec(SPEC)
@@ -38,6 +40,52 @@ class ContainerScanWorkflow(unittest.TestCase):
         for name in wanted:
             if name != wanted[4]:
                 self.assertNotRegex(self.steps[name], r'\n        (if|continue-on-error):')
+
+    def test_archive_transfer_before_login(self):
+        def script(step):
+            return textwrap.dedent(self.steps[step].split('\n  publishing:')[0].split('        run: |\n')[1])
+
+        self.assertIn('artifact-ids: ${{ needs.build.outputs.archive_id }}',
+                      self.steps['Download exact image archive'])
+        self.assertIn('retention-days: 1\n', self.steps['Upload development image for one day'])
+        payload = b'synthetic image'
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'transfer'
+            path.mkdir()
+            archive = path / 'image.tar'
+            env = dict(RUNNER_TEMP=temp, GITHUB_SHA='b'*40, GITHUB_RUN_ID='31',
+                       GITHUB_RUN_ATTEMPT='1', ARCHIVE_ID='22', CD_LOCAL_IMAGE_ID='sha256:'+'a'*64,
+                       ARCHIVE_SHA=hashlib.sha256(payload).hexdigest(), PIXELDESK_VERSION='v2.9.0-dev',
+                       GITHUB_OUTPUT=str(path / 'binding'))
+            subprocess.run(['bash', '-ec', script('Bind image transfer to build attempt')], env=env, check=True)
+            env['TRANSFER'] = (path / 'binding').read_text().strip().split('=', 1)[1]
+            fake = r"""
+docker() {
+  case "$*" in
+    "load --input image.tar") echo loaded ;;
+    *Id*) echo "${MOCK_ID:-$CD_LOCAL_IMAGE_ID}" ;;
+    *Architecture*) echo "${MOCK_ARCH:-linux/amd64}" ;;
+    *version*) echo "${MOCK_VERSION:-$PIXELDESK_VERSION}" ;;
+    *revision*) echo "${MOCK_SHA:-$GITHUB_SHA}" ;;
+    *) exit 99 ;;
+  esac
+}
+"""
+            command = fake + script('Validate image transfer') + script('Verify and load development image')
+            for change in ({}, {'ARCHIVE_ID': '23'}, {'GITHUB_RUN_ATTEMPT': '2'},
+                           {'GITHUB_SHA': 'a'*40}, {'GITHUB_RUN_ID': '32'},
+                           {'MOCK_ID': 'sha256:'+'c'*64}, {'MOCK_SHA': 'wrong'},
+                           {'MOCK_ARCH': 'linux/arm64'}, {'MOCK_VERSION': 'v2.9.0'},
+                           {'FILE': 'missing'}, {'FILE': 'tampered'}):
+                with self.subTest(change=change):
+                    archive.unlink(missing_ok=True)
+                    if change.get('FILE') != 'missing':
+                        archive.write_bytes(b'changed' if 'FILE' in change else payload)
+                    result = subprocess.run(['bash', '-eo', 'pipefail', '-c', command],
+                                            env={**env, **change}, capture_output=True)
+                    self.assertEqual(result.returncode == 0, not change, result.stderr)
+                    if 'FILE' in change or 'ARCHIVE_ID' in change:
+                        self.assertNotIn(b'loaded', result.stdout)
 
     def test_reviewed_full_action_pins_and_fixed_binary(self):
         for action in re.findall(r'uses: ([^\s]+)', self.source):
@@ -93,10 +141,16 @@ class ContainerScanWorkflow(unittest.TestCase):
 
 class ProvenanceContracts(unittest.TestCase):
     def check_policy(self, source):
-        build, job = source.split('\n  provenance:')
-        self.assertIn('    needs: build\n', job)
+        prior, job = source.split('\n  provenance:')
+        build, publisher = prior.split('\n  publishing:')
+        self.assertIn('    needs: build\n', publisher)
+        self.assertIn('    needs: publishing\n', job)
+        self.assertNotRegex(build, r'docker login|packages:|secrets\.')
+        self.assertNotRegex(publisher, r'actions/checkout|docker (build|run)|continue-on-error')
+        self.assertLess(publisher.index('docker load'), publisher.index('docker login'))
         for block, expected in (
-            (build, ['contents: read', 'packages: write']),
+            (build, ['contents: read']),
+            (publisher, ['contents: read', 'packages: write']),
             (job, ['contents: read', 'packages: write', 'id-token: write', 'attestations: write']),
         ):
             permissions = re.search(
@@ -104,7 +158,7 @@ class ProvenanceContracts(unittest.TestCase):
             self.assertCountEqual(permissions.splitlines(), ['      ' + x for x in expected])
         for required in ('actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6',
                          'subject-name: ghcr.io/aza486/pixeldesk\n',
-                         'subject-digest: ${{ needs.build.outputs.digest }}',
+                         'subject-digest: ${{ needs.publishing.outputs.digest }}',
                          'push-to-registry: true', 'create-storage-record: false',
                          'steps.sign.outputs.bundle-path', '--bundle "$BUNDLE"',
                          '--repo aza486/libredesk_custom',
