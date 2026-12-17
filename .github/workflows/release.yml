@@ -26,6 +26,9 @@ env:
 jobs:
   build:
     name: Release / Build and verify
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-24.04
     timeout-minutes: 40
 
@@ -112,6 +115,41 @@ jobs:
           docker image inspect pixeldesk:cd-smoke \
             --format 'Image={{.Id}} Size={{.Size}} Architecture={{.Architecture}}'
 
+      - name: Publish development image to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          export DOCKER_CONFIG="$(mktemp -d)"
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io \
+            -u "$GITHUB_ACTOR" --password-stdin
+
+          unset GHCR_TOKEN
+
+          IMAGE="ghcr.io/aza486/pixeldesk"
+          TAG="${PIXELDESK_VERSION#v}-${GITHUB_SHA:0:12}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          TARGET="$IMAGE:$TAG"
+
+          LOCAL_ID=$(docker image inspect pixeldesk:cd-smoke --format '{{.Id}}')
+
+          docker tag pixeldesk:cd-smoke "$TARGET"
+          docker push "$TARGET"
+
+          docker image rm "$TARGET"
+          docker pull "$TARGET"
+
+          test "$(docker image inspect "$TARGET" --format '{{.Id}}')" = "$LOCAL_ID"
+
+          DIGEST=$(docker image inspect "$TARGET" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep -F "$IMAGE@sha256:")
+
+          echo "GHCR_IMAGE=$TARGET" >> "$GITHUB_ENV"
+          echo "GHCR_DIGEST=$DIGEST" >> "$GITHUB_ENV"
+
+          docker logout ghcr.io
+
       - name: Build summary
         run: |
           {
@@ -122,5 +160,7 @@ jobs:
             echo "- Platform: linux/amd64"
             echo "- Packed assets: verified"
             echo "- Docker image: verified"
-            echo "- Registry publication: disabled"
+            echo "- Registry publication: successful"
+            echo "- Image: $GHCR_IMAGE"
+            echo "- Digest: $GHCR_DIGEST"
           } >> "$GITHUB_STEP_SUMMARY"
