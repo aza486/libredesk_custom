@@ -115,6 +115,54 @@ jobs:
           docker image inspect pixeldesk:cd-smoke \
             --format 'Image={{.Id}} Size={{.Size}} Architecture={{.Architecture}}'
 
+      - name: Prepare isolated container scan configuration
+        run: |
+          printf '{}\n' > "$RUNNER_TEMP/pixeldesk-trivy.yaml"
+          : > "$RUNNER_TEMP/pixeldesk-trivy.ignore"
+
+      - name: Scan smoke-tested local image with Trivy
+        id: trivy_scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IMAGE_SRC: docker
+          TRIVY_IGNOREFILE: ${{ runner.temp }}/pixeldesk-trivy.ignore
+          TRIVY_IGNORE_UNFIXED: 'false'
+          TRIVY_SKIP_DB_UPDATE: 'false'
+          TRIVY_SKIP_JAVA_DB_UPDATE: 'false'
+        with:
+          version: v0.77.0
+          scan-type: image
+          image-ref: pixeldesk:cd-smoke
+          scanners: vuln
+          vuln-type: os,library
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: 'false'
+          format: json
+          output: ${{ runner.temp }}/pixeldesk-trivy-image.json
+          # Record every severity first; the next mandatory step enforces the gate.
+          # Scanner/DB errors still return nonzero and stop publication here.
+          exit-code: '0'
+          timeout: 10m
+          cache: 'false'
+          cache-dir: ${{ runner.temp }}/pixeldesk-trivy-cache
+          trivy-config: ${{ runner.temp }}/pixeldesk-trivy.yaml
+
+      - name: Block publication on HIGH or CRITICAL container findings
+        run: |
+          trivy --config "$RUNNER_TEMP/pixeldesk-trivy.yaml" convert \
+            --format table --scanners vuln --severity HIGH,CRITICAL --exit-code 1 \
+            --ignorefile "$RUNNER_TEMP/pixeldesk-trivy.ignore" \
+            "$RUNNER_TEMP/pixeldesk-trivy-image.json"
+
+      - name: Preserve container scan report including failed gates
+        if: ${{ always() && (steps.trivy_scan.outcome == 'success' || steps.trivy_scan.outcome == 'failure') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trivy-container-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pixeldesk-trivy-image.json
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Publish development image to GHCR
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
