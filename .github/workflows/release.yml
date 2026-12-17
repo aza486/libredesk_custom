@@ -352,6 +352,20 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      - name: Restore fork comparison tag in this checkout only
+        run: |
+          set -euo pipefail
+
+          base=59442bf3f72317fb4db5d851bc91f2b3da525d44
+
+          git merge-base --is-ancestor "$base" "$GITHUB_SHA"
+
+          if git show-ref --verify --quiet refs/tags/v2.7.1; then
+            test "$(git rev-parse 'refs/tags/v2.7.1^{commit}')" = "$base"
+          else
+            git tag --no-sign v2.7.1 "$base"
+          fi
+
       - name: Download development evidence from this attempt
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
