@@ -1,7 +1,8 @@
 FROM alpine:3.24.4
 
 # Install necessary packages
-RUN apk --no-cache add ca-certificates tzdata
+RUN apk --no-cache upgrade && \
+    apk --no-cache add ca-certificates tzdata
 
 # Set working directory
 WORKDIR /libredesk
