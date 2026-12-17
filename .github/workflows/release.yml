@@ -277,7 +277,6 @@ jobs:
       attestations: write
     env:
       DIGEST: ${{ needs.build.outputs.digest }}
-      DOCKER_CONFIG: ${{ github.workspace }}/docker-auth
     steps:
       - name: Validate registry subject and authenticate
         env:
@@ -285,7 +284,6 @@ jobs:
         run: |
           [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
           test "$GITHUB_REPOSITORY" = aza486/libredesk_custom
-          mkdir -m 700 "$DOCKER_CONFIG"
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
       - name: Sign SLSA build provenance
@@ -333,6 +331,6 @@ jobs:
       - name: Clear registry login
         if: always()
         run: |
-          if [[ -f "$DOCKER_CONFIG/config.json" ]]; then
+          if [[ -f "$HOME/.docker/config.json" ]]; then
             docker logout ghcr.io
           fi
