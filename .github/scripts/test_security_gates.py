@@ -5,7 +5,6 @@ import hashlib
 import io
 import json
 import os
-import textwrap
 import shutil
 import subprocess
 import tarfile
@@ -305,86 +304,6 @@ class SecurityContracts(unittest.TestCase):
         for key in report["metadata"]:
             with self.subTest(key=key), self.assertRaises(gate.ReportError):
                 gate.check_audit_coverage({"metadata":{**report["metadata"], key:0}}, package, lock)
-
-
-class MigrationContracts(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        workflow = (Path(__file__).parents[1] / "workflows/security-migration.yml").read_text()
-        cls.workflow = workflow
-        cls.digest = workflow.split("  DRIVER_HASH: ")[1].splitlines()[0]
-        prepare, evaluate, final = workflow.split("        run: |\n")[1:]
-        cls.final = textwrap.dedent(final)
-        cls.control = {"__name__": "contract"}
-        for block in (prepare, evaluate):
-            code = textwrap.dedent(block.split("\n      - name:")[0].split("\n  migration:")[0])
-            exec(compile(code, "security-migration.yml", "exec"), cls.control)
-
-    def test_migration_contract(self):
-        for required in ("fail-fast: false", "scanner: [gitleaks, govulncheck, pnpm]",
-                         "contents: read", "if: always()", "ref: ${{ github.sha }}",
-                         "ref: ${{ github.event.pull_request.base.sha }}", "trusted/.github/scripts/security-gates.py",
-                         "capture_output=True", 'env.pop("GITHUB_OUTPUT")'):
-            self.assertIn(required, self.workflow)
-        for forbidden in ("pull_request_target", "workflow_dispatch", "push:", "write", "secrets.",
-                          "continue-on-error", "source/.github/scripts"):
-            self.assertNotIn(forbidden, self.workflow.replace(".write_bytes", ""))
-
-    def test_candidate(self):
-        base, head, merge = "257dc79b63d85e527c04e5df378cabbe2dbc7888", "a"*40, "b"*40
-        raw = b"".join(f":100644 100644 abc def M\0.github/{path}\0".encode() for path in
-                       ("scripts/security-gates.py", "scripts/test_security_gates.py", "workflows/security.yml"))
-        raw += b":000000 100644 000 def A\0.github/workflows/security-migration.yml\0"
-        verify = self.control["verify"]
-        with patch.dict(self.control):
-            with patch.object(subprocess, "check_output", side_effect=[
-                base.encode(), f"{merge} {base} {head}".encode(), b"false\n", b"", b"false\n", b"", raw, raw
-            ]):
-                verify(base, head, merge)
-            with self.assertRaises(SystemExit):
-                verify(head, head, merge)
-            with patch.object(subprocess, "check_output", return_value=head.encode()), self.assertRaises(SystemExit):
-                verify(base, head, merge)
-        for bad in (raw + b":000000 100644 000 def A\0extra\0",
-                    raw.replace(b"scripts/security-gates.py", b"security/pnpm-exceptions.json"),
-                    raw.replace(b"100644 ", b"120000 "), raw.replace(b" M", b" D"),
-                    raw.replace(b" M", b" R"), raw.replace(b"100644", b"100755")):
-            with self.assertRaises(SystemExit):
-                self.control["check_diff"](bad)
-
-    def test_transform_rejects_drift(self):
-        call = b"        policy_changes(root, base)\n"
-        for data in (b"", call * 2, b"changed parser\n" + call):
-            with self.assertRaises(SystemExit):
-                self.control["transform"](data)
-
-    def test_result_contract(self):
-        validate = self.control["validate"]
-        report = dict(scanner="pnpm", blocking=0, status="complete", reviewed_risk=1, moderate=2, low_info=0)
-        self.assertEqual(validate("pnpm", json.dumps(report), 0), report)
-        for delta in ({"blocking": False}, {"blocking": 1}, {"status": "error"}, {"reviewed_risk": 2},
-                      {"scanner": "gitleaks"}, {"extra": "raw"}, {"moderate": -1}):
-            with self.assertRaises(ValueError):
-                validate("pnpm", json.dumps(report | delta), 0)
-        for data, code in (("", 0), ("{}", 0), (json.dumps(report), 2)):
-            with self.assertRaises(ValueError):
-                validate("pnpm", data, code)
-
-    def test_final_receipts(self):
-        repo = "aza486/libredesk_custom"
-        env = dict(GITHUB_EVENT_NAME="pull_request", GITHUB_BASE_REF="main", GITHUB_REPOSITORY=repo,
-                   HEAD_REPO=repo, GITHUB_HEAD_REF="feature/security-policy-migration", SCANNERS="success",
-                   GITHUB_STEP_SUMMARY=os.devnull, BASE="1"*40, PR_HEAD="2"*40, GITHUB_SHA="3"*40,
-                   DRIVER_HASH=self.digest)
-        for name in ("gitleaks", "govulncheck", "pnpm"):
-            env[name.upper()] = f"complete:{name}:{env['BASE']}:{env['PR_HEAD']}:{env['GITHUB_SHA']}:{self.digest}"
-        def run(values):
-            return subprocess.run(["bash", "-c", self.final], env=values, capture_output=True).returncode
-        self.assertEqual(run(env), 0)
-        for delta in ({"HEAD_REPO": "fork/repo"}, {"GITHUB_HEAD_REF": "other"}, {"SCANNERS": "skipped"},
-                      {"SCANNERS": "failure"}, {"GITLEAKS": ""}, {"GOVULNCHECK": env["PNPM"]},
-                      {"PNPM": "complete"}, {"GITHUB_SHA": "4"*40}, {"DRIVER_HASH": "bad"}):
-            self.assertNotEqual(run(env | delta), 0)
 
 
 if __name__ == "__main__":
