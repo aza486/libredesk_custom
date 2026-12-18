@@ -17,6 +17,10 @@ jobs:
     name: Security / ${{ matrix.scanner }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    outputs:
+      gitleaks: ${{ steps.evaluate.outputs.gitleaks }}
+      govulncheck: ${{ steps.evaluate.outputs.govulncheck }}
+      pnpm: ${{ steps.evaluate.outputs.pnpm }}
     strategy:
       fail-fast: false
       matrix:
@@ -64,12 +68,17 @@ jobs:
       - name: Verify scanner/parser and policy regressions
         run: python3 -m unittest discover -s trusted/.github/scripts -p test_security_gates.py
       - name: Run trusted scanner and evaluate complete report
+        id: evaluate
         env:
           SCANNER: ${{ matrix.scanner }}
         run: |
           args=("$SCANNER" --source "$GITHUB_WORKSPACE/source" --control "$GITHUB_WORKSPACE/trusted")
           if [[ -n "$SCAN_BASE" ]]; then args+=(--base "$SCAN_BASE"); fi
           python3 trusted/.github/scripts/security-gates.py "${args[@]}"
+      - name: Summarize protected changes for manual review
+        if: ${{ always() && github.event_name == 'pull_request' && matrix.scanner == 'gitleaks' }}
+        run: |
+          python3 trusted/.github/scripts/security-gates.py review --source source --control trusted --base "$SCAN_BASE"
   required:
     name: Security / Required
     needs: [scan]
@@ -80,4 +89,11 @@ jobs:
       - name: Require all three scanner jobs
         env:
           SCANNERS: ${{ needs.scan.result }}
-        run: test "$SCANNERS" = success
+          GITLEAKS: ${{ needs.scan.outputs.gitleaks }}
+          GOVULNCHECK: ${{ needs.scan.outputs.govulncheck }}
+          PNPM: ${{ needs.scan.outputs.pnpm }}
+        run: |
+          test "$SCANNERS" = success
+          test "$GITLEAKS" = complete
+          test "$GOVULNCHECK" = complete
+          test "$PNPM" = complete
