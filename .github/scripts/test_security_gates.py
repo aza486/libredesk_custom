@@ -4,6 +4,7 @@ from contextlib import redirect_stdout
 import hashlib
 import io
 import json
+import os
 import shutil
 import subprocess
 import tarfile
@@ -156,6 +157,14 @@ class SecurityContracts(unittest.TestCase):
             with patch.object(gate, "command", side_effect=run), patch.object(gate, "pnpm_exceptions", side_effect=lambda policy: validate(policy, dt.date(2026, 12, 16))), patch.dict(gate.os.environ, {"GITHUB_EVENT_NAME":"push"}):
                 result = gate.scan("pnpm", root, control, work)
                 self.assertEqual((result["blocking"], result["reviewed_risk"]), (0, 1))
+            # Even a new waiver in the candidate must not authorize its own finding.
+            (root / ".github/security").mkdir(parents=True)
+            (root / ".github/security/pnpm-exceptions.json").write_text(json.dumps(zod_policy()))
+            (control / ".github/security/pnpm-exceptions.json").write_text('{"version":1,"exceptions":[]}')
+            with patch.object(gate, "command", side_effect=run), patch.object(gate, "git", return_value="a"*40) as git, patch.dict(gate.os.environ, {"GITHUB_EVENT_NAME": "pull_request"}):
+                result = gate.scan("pnpm", root, control, work, "a"*40)
+                git.assert_called_once_with(control, "rev-parse", "HEAD")
+                self.assertEqual((result["blocking"], result["reviewed_risk"]), (1, 0))
             self.assertTrue(any("--audit-level=low" in args for args in commands))
             self.assertFalse(any("--ignore" in arg for args in commands for arg in args))
 
@@ -179,11 +188,52 @@ class SecurityContracts(unittest.TestCase):
             with self.assertRaises(gate.ReportError):
                 gate.check_gitleaks(report, code, set(), lambda *a: line)
 
-    def test_pr_policy_changes_cannot_approve_themselves(self):
-        with patch.object(gate, "git", return_value=".github/security/exceptions.json"), self.assertRaises(gate.ReportError):
-            gate.policy_changes(Path("/synthetic"), "a" * 40)
-        with patch.object(gate, "git", return_value=""):
-            gate.policy_changes(Path("/synthetic"), "a" * 40)
+    def test_pr_changes_are_reviewed_without_applying_candidate_policy(self):
+        for paths in ("", ".github/workflows/release.yml", ".github/security/exceptions.json",
+                      ".github/scripts/a\0.github/ci/b\0.github/CODEOWNERS\0SECURITY.md"):
+            diff = subprocess.CompletedProcess([], 0, paths, "")
+            with self.subTest(paths=paths), patch.object(gate, "command", return_value=diff) as cmd, patch.object(gate, "git", return_value="b"*40):
+                summary = gate.review_summary(Path("source"), "a"*40)
+                self.assertIn("--no-renames", cmd.call_args.args[0])
+                self.assertEqual("Manual maintainer review" in summary, bool(paths))
+                self.assertEqual("### Workflows" in summary, "workflows" in paths)
+                self.assertEqual("### Security configuration" in summary, "/security/" in paths)
+                for path in paths.split("\0"):
+                    self.assertIn(path, summary)
+
+    def test_review_escapes_titles_and_rejects_failed_diff(self):
+        filename = ".github/scripts/a`\n## Fake <img>\0"
+        with patch.object(gate, "command", return_value=subprocess.CompletedProcess([], 0, filename, "")), patch.object(gate, "git", return_value="b"*40):
+            result = gate.review_summary(Path("source"), "a"*40)
+            self.assertNotIn("\n## Fake", result)
+            self.assertNotIn("<img>", result)
+        with patch.object(gate, "command", return_value=subprocess.CompletedProcess([], 2, "", "")), self.assertRaises(gate.ReportError):
+            gate.policy_changes(Path("source"), "a"*40)
+
+    def test_pr_rejects_wrong_control_checkout(self):
+        with patch.object(gate, "git", return_value="b"*40), self.assertRaises(gate.ReportError):
+            gate.verify_base(Path("trusted"), "a"*40)
+
+    def test_required_runs_actual_shell_and_rejects_missing_or_skipped_scanners(self):
+        workflow = (Path(__file__).parents[1] / "workflows/security.yml").read_text()
+        script = workflow.split("  required:\n")[1].split("        run: |\n")[1]
+        complete = dict(SCANNERS="success", GITLEAKS="complete", GOVULNCHECK="complete", PNPM="complete")
+        for key in complete:
+            for status in ("", "skipped", "failure", "cancelled", complete[key]):
+                with self.subTest(key=key, status=status):
+                    result = subprocess.run(["bash", "-ec", script], env={**complete, key: status})
+                    self.assertEqual(result.returncode == 0, status == complete[key])
+
+    def test_only_clean_evaluated_reports_emit_scanner_receipts(self):
+        for scanner in ("gitleaks", "govulncheck", "pnpm"):
+            for report, expected in (({"blocking": 0}, 0), ({"blocking": 1}, 1), ({}, 2)):
+                with self.subTest(scanner=scanner, report=report), tempfile.TemporaryDirectory() as tmp:
+                    output = Path(tmp) / "outputs"
+                    argv = ["security-gates.py", scanner, "--source", tmp, "--control", tmp]
+                    with patch("sys.argv", argv), patch.object(gate, "scan", return_value=report), patch.dict(gate.os.environ, {"GITHUB_OUTPUT": str(output)}), redirect_stdout(io.StringIO()):
+                        self.assertEqual(gate.main(), expected)
+                    self.assertEqual(output.read_text() if output.exists() else "",
+                                     f"{scanner}=complete\n" if not expected else "")
 
     def test_stream_truncation_or_non_objects_fail(self):
         for text in ('{"config":', '[]'):
