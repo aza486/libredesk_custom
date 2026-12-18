@@ -77,6 +77,23 @@ class ReleasePreview(unittest.TestCase):
             with self.assertRaises(ValueError):
                 release.comparison('a'*40)
 
+    def test_candidate_bundle(self):
+        self.env['RELEASE_MODE'] = 'stable-candidate'
+        out = self.directory.parent / (self.directory.name + '-candidate')
+        import shutil
+        self.addCleanup(shutil.rmtree, out, True)
+        with self.assertRaises(ValueError):
+            release.preview('v2.9.0', self.directory, out, self.env)
+        self.metadata['application_version'] = 'v2.9.0'
+        self.prepare()
+        with patch.object(release, 'git', side_effect=['a'*40, 'v2.7.1', '123']):
+            release.preview('v2.9.0', self.directory, out, self.env)
+        manifest = json.loads((out / 'release-manifest.json').read_text())
+        self.assertTrue(set(release.PUBLIC_ASSETS) <= {p.name for p in out.iterdir()})
+        self.assertEqual(manifest['candidate_tag'], '2.9.0-candidate-aaaaaaaaaaaa-12-1')
+        self.assertFalse(manifest['publishable'])
+        subprocess.run(['sha256sum', '-c', 'SHA256SUMS'], cwd=out, check=True)
+
     def test_development_only(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -138,3 +155,32 @@ class ReleasePreview(unittest.TestCase):
                 check(invalid)
         self.assertNotEqual(subprocess.run(['python3', '.github/scripts/release_preview.py', 'stable'],
                                            cwd=ROOT, capture_output=True).returncode, 0)
+
+
+class CandidateAdmission(unittest.TestCase):
+    def test_api_contract(self):
+        from candidate_preflight import admit
+        sha = 'a'*40
+        env = dict(GITHUB_REPOSITORY='aza486/libredesk_custom', GITHUB_REF='refs/heads/main',
+                   GITHUB_EVENT_NAME='workflow_dispatch', GITHUB_REF_PROTECTED='true',
+                   GITHUB_SHA=sha, GITHUB_RUN_ID='12', GITHUB_RUN_ATTEMPT='1')
+        def read(path):
+            if '/workflows/' in path:
+                name = path.split('/workflows/')[1].split('/')[0]
+                return [dict(workflow_runs=[dict(id=10, run_attempt=1, head_sha=sha, head_branch='main',
+                             event='push', path=f'.github/workflows/{name}', conclusion='success')])]
+            if path.endswith('/jobs'):
+                return [dict(jobs=[dict(name=n, conclusion='success', head_sha=sha, html_url='synthetic')
+                                   for n in release.REQUIRED_CHECKS])]
+            if path.endswith('/branches/main'):
+                return [dict(protected=True, commit=dict(sha=sha))]
+            return [[]]
+        admit(env, 'v2.9.0', read)
+        for suffix, response in [('/jobs', [dict(jobs=[])]), ('/branches/main', [dict(protected=False)]),
+                                 ('/v2.9.0', [[dict(ref='refs/tags/v2.9.0')]]),
+                                 ('/releases', [[dict(tag_name='v2.9.0')]]),
+                                 ('/versions', [[dict(metadata=dict(container=dict(tags=['2.9.0'])))]] )]:
+            with self.subTest(suffix=suffix), self.assertRaises(ValueError):
+                admit(env, 'v2.9.0', lambda path: response if path.endswith(suffix) else read(path))
+        with self.assertRaises(ValueError):
+            admit(env | dict(GITHUB_REF='refs/heads/feature'), 'v2.9.0', read)

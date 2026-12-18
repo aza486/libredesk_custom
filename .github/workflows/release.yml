@@ -3,13 +3,20 @@ name: Release Build
 on:
   push:
     branches:
-      - feature/continuous-delivery
+      - main
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Build a fresh stable candidate
+        required: true
+        type: choice
+        options: [stable-candidate]
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-build-${{ github.ref }}
+  group: release-build-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 defaults:
@@ -17,6 +24,7 @@ defaults:
     shell: bash
 
 env:
+  RELEASE_MODE: ${{ github.event_name == 'workflow_dispatch' && 'stable-candidate' || 'development' }}
   GOTOOLCHAIN: local
   GOFLAGS: -mod=readonly
   GOMAXPROCS: '2'
@@ -24,7 +32,35 @@ env:
   CYPRESS_INSTALL_BINARY: '0'
 
 jobs:
+  admission:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    steps:
+      - name: Require authorized release ref
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          test "$GITHUB_REPOSITORY" = aza486/libredesk_custom
+          test "$GITHUB_REF" = refs/heads/main
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            test "$GITHUB_REF_PROTECTED" = true
+            test "$MODE" = stable-candidate
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          persist-credentials: false
+      - name: Verify candidate checks and collisions
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/candidate_preflight.py
+
   build:
+    needs: admission
     outputs:
       transfer: ${{ steps.bind.outputs.transfer }}
       archive_id: ${{ steps.archive.outputs.artifact-id }}
@@ -78,8 +114,8 @@ jobs:
 
       - name: Resolve release version
         run: |
-          VERSION=$(python3 .github/scripts/release_preview.py development)
-          test "$(make -s print-version)" = "$VERSION"
+          VERSION=$(python3 .github/scripts/release_preview.py "$RELEASE_MODE")
+          test "$(PIXELDESK_VERSION="$VERSION" make -s print-version)" = "$VERSION"
 
           echo "PIXELDESK_VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "Building PixelDesk $VERSION"
@@ -89,6 +125,11 @@ jobs:
           export GOBIN="$RUNNER_TEMP/pixeldesk-tools"
           mkdir -p "$GOBIN"
           make build STUFFBIN="$GOBIN/stuffbin"
+
+      - name: Smoke-test built binary
+        run: |
+          build_string=$(./libredesk --version)
+          grep -F -- "$PIXELDESK_VERSION (#$(git rev-parse --short HEAD) " <<< "$build_string"
 
       - name: Verify packed assets
         run: |
@@ -112,8 +153,7 @@ jobs:
 
           echo "$BUILD"
 
-          grep -F -- "$PIXELDESK_VERSION" <<< "$BUILD"
-          grep -F -- "$(git rev-parse --short HEAD)" <<< "$BUILD"
+          grep -F -- "$PIXELDESK_VERSION (#$(git rev-parse --short HEAD) " <<< "$BUILD"
 
           docker image inspect pixeldesk:cd-smoke \
             --format 'Image={{.Id}} Size={{.Size}} Architecture={{.Architecture}}'
@@ -208,7 +248,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Export verified development image
+      - name: Export verified image
         id: export
         run: |
           test "$(docker image inspect pixeldesk:cd-smoke --format '{{.Id}}')" = "$CD_LOCAL_IMAGE_ID"
@@ -220,11 +260,11 @@ jobs:
             echo "version=$PIXELDESK_VERSION"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Upload development image for one day
+      - name: Upload verified image for one day
         id: archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: image-dev-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: image-${{ env.RELEASE_MODE }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/image.tar
           retention-days: 1
           if-no-files-found: error
@@ -238,7 +278,7 @@ jobs:
           echo "transfer=$GITHUB_SHA/$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT/$ARCHIVE_ID/$ARCHIVE_SHA/$CD_LOCAL_IMAGE_ID/$PIXELDESK_VERSION" >> "$GITHUB_OUTPUT"
 
   publishing:
-    name: Release / Publish verified development image
+    name: Release / Publish verified image
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -259,7 +299,11 @@ jobs:
           [[ "$ARCHIVE_ID" =~ ^[1-9][0-9]*$ ]]
           [[ "$ARCHIVE_SHA" =~ ^[0-9a-f]{64}$ ]]
           [[ "$CD_LOCAL_IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
-          [[ "$PIXELDESK_VERSION" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-dev$ ]]
+          if [[ "${RELEASE_MODE:-development}" == stable-candidate ]]; then
+            [[ "$PIXELDESK_VERSION" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          else
+            [[ "$PIXELDESK_VERSION" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-dev$ ]]
+          fi
           test "$TRANSFER" = "$GITHUB_SHA/$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT/$ARCHIVE_ID/$ARCHIVE_SHA/$CD_LOCAL_IMAGE_ID/$PIXELDESK_VERSION"
 
       - name: Download exact image archive
@@ -270,7 +314,7 @@ jobs:
           path: ${{ runner.temp }}/transfer
           digest-mismatch: error
 
-      - name: Verify and load development image
+      - name: Verify and load verified image
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/transfer"
@@ -285,7 +329,7 @@ jobs:
           test "$(inspect '{{index .Config.Labels "org.opencontainers.image.version"}}')" = "$PIXELDESK_VERSION"
           test "$(inspect '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$GITHUB_SHA"
 
-      - name: Publish development image to GHCR
+      - name: Publish verified image to GHCR
         id: publish
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -303,6 +347,9 @@ jobs:
 
           IMAGE="ghcr.io/aza486/pixeldesk"
           TAG="${PIXELDESK_VERSION#v}-${GITHUB_SHA:0:12}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          if [[ "$RELEASE_MODE" == stable-candidate ]]; then
+            TAG="${PIXELDESK_VERSION#v}-candidate-${GITHUB_SHA:0:12}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          fi
           TARGET="$IMAGE:$TAG"
 
           LOCAL_ID=$(docker image inspect pixeldesk:cd-smoke --format '{{.Id}}')
@@ -421,7 +468,7 @@ jobs:
           fi
 
   release-dry-run:
-    name: Release / Preview development evidence
+    name: Release / Prepare release evidence
     needs: [build, publishing, provenance]
     runs-on: ubuntu-24.04
     permissions:
@@ -447,14 +494,14 @@ jobs:
             git tag --no-sign v2.7.1 "$base"
           fi
 
-      - name: Download development evidence from this attempt
+      - name: Download verified evidence from this attempt
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: pixeldesk-integrity-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/development-evidence
           digest-mismatch: error
 
-      - name: Validate development evidence and prepare preview
+      - name: Validate verified evidence and prepare preview
         env:
           PROVENANCE: ${{ needs.provenance.result }}
           VERIFY_RESULT: ${{ needs.provenance.outputs.verification }}
@@ -464,12 +511,10 @@ jobs:
           SUMS_HASH: ${{ needs.build.outputs.sums_hash }}
         run: python3 .github/scripts/release_preview.py release-dry-run
 
-      - name: Upload development release preview
+      - name: Upload release preparation
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-preview-dev-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/release-preview/release-preview.md
-            ${{ runner.temp }}/release-preview/release-manifest.json
+          name: release-preview-${{ env.RELEASE_MODE }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-preview/
           if-no-files-found: error
           retention-days: 14
