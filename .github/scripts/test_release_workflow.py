@@ -35,7 +35,7 @@ class ContainerScanWorkflow(unittest.TestCase):
                   'Preserve container scan report including failed gates',
                   'Generate and verify SBOM and release integrity files',
                   'Preserve verified SBOM and integrity evidence',
-                  'Publish development image to GHCR']
+                  'Publish verified image to GHCR']
         self.assertEqual(sorted(wanted, key=names.index), wanted)
         for name in wanted:
             if name != wanted[4]:
@@ -47,7 +47,7 @@ class ContainerScanWorkflow(unittest.TestCase):
 
         self.assertIn('artifact-ids: ${{ needs.build.outputs.archive_id }}',
                       self.steps['Download exact image archive'])
-        self.assertIn('retention-days: 1\n', self.steps['Upload development image for one day'])
+        self.assertIn('retention-days: 1\n', self.steps['Upload verified image for one day'])
         payload = b'synthetic image'
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / 'transfer'
@@ -71,7 +71,7 @@ docker() {
   esac
 }
 """
-            command = fake + script('Validate image transfer') + script('Verify and load development image')
+            command = fake + script('Validate image transfer') + script('Verify and load verified image')
             for change in ({}, {'ARCHIVE_ID': '23'}, {'GITHUB_RUN_ATTEMPT': '2'},
                            {'GITHUB_SHA': 'a'*40}, {'GITHUB_RUN_ID': '32'},
                            {'MOCK_ID': 'sha256:'+'c'*64}, {'MOCK_SHA': 'wrong'},
@@ -143,6 +143,9 @@ class ProvenanceContracts(unittest.TestCase):
     def check_policy(self, source):
         prior, job = source.split('\n  provenance:')
         build, publisher = prior.split('\n  publishing:')
+        admission, build = build.split('\n  build:')
+        self.assertIn('    needs: admission', build)
+        self.assertNotRegex(admission, r': write|secrets\.')
         self.assertIn('    needs: build\n', publisher)
         self.assertIn('    needs: publishing\n', job)
         self.assertNotRegex(build, r'docker login|packages:|secrets\.')

@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 
@@ -82,7 +83,7 @@ def validate(directory, env, built):
     hashes = {name: hashlib.sha256((directory / name).read_bytes()).hexdigest() for name in FILES}
     require(sums == ''.join(f'{h}  {name}\n' for name, h in hashes.items()).encode())
     data = json.loads((directory / 'build-metadata.json').read_bytes())
-    require(data['application_version'] == built and built.endswith('-dev'))
+    require(data['application_version'] == built)
     require(data['git_commit'] == env['GITHUB_SHA'] and data['architecture'] == 'amd64')
     require(data['workflow_run_id'] == env['GITHUB_RUN_ID'] and data['run_attempt'] == env['GITHUB_RUN_ATTEMPT'])
     require(re.fullmatch('sha256:[a-f0-9]{64}', data['image_id']))
@@ -91,7 +92,8 @@ def validate(directory, env, built):
 
 def preview(raw, directory, output, env):
     planned = version(raw, 'stable')
-    built = version(raw, 'release-dry-run')
+    candidate = env.get('RELEASE_MODE') == 'stable-candidate'
+    built = planned if candidate else version(raw, 'release-dry-run')
     hashes = validate(directory, env, built)
     sha, digest = env['GITHUB_SHA'], env['DIGEST']
     require(git('rev-parse', 'HEAD') == sha)
@@ -117,6 +119,18 @@ def preview(raw, directory, output, env):
              *[f'- `{name}`' for name in assets], '', '## Development SHA-256 (unsigned)',
              *[f'- `{h}  {name}`' for name, h in hashes.items()], '', '## Release notes draft', notes]
     output.mkdir()
+    if candidate:
+        manifest.pop('development_version')
+        manifest.pop('development_evidence')
+        manifest.update(mode='stable-candidate', application_version=built, evidence=evidence,
+                        run_id=env['GITHUB_RUN_ID'], run_attempt=env['GITHUB_RUN_ATTEMPT'],
+                        candidate_tag=f"{built[1:]}-candidate-{sha[:12]}-{env['GITHUB_RUN_ID']}-{env['GITHUB_RUN_ATTEMPT']}")
+        for name in (*FILES, 'SHA256SUMS'):
+            shutil.copyfile(directory / name, output / name)
+        (output / 'registry-digest.txt').write_text(digest + '\n')
+        (output / 'provenance-url.txt').write_text(proof + '\n')
+        (output / 'release-notes.md').write_text(f'# PixelDesk {built} — candidate draft\n\n{notes}\n')
+        lines = [f'# PixelDesk {built} stable candidate', f'{IMAGE}@{digest}', notes]
     (output / 'release-preview.md').write_text('\n'.join(lines) + '\n')
     (output / 'release-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
 
@@ -125,6 +139,8 @@ if __name__ == '__main__':
     raw = Path('RELEASE_VERSION').read_bytes().decode('ascii')
     if sys.argv[1:] == ['development']:
         print(version(raw, 'development'))
+    elif sys.argv[1:] == ['stable-candidate']:
+        print(version(raw, 'stable'))
     elif sys.argv[1:] == ['release-dry-run']:
         temp = Path(os.environ['RUNNER_TEMP'])
         preview(raw, temp / 'development-evidence', temp / 'release-preview', os.environ)
