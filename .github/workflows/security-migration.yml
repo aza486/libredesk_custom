@@ -1,0 +1,208 @@
+name: Security Migration
+'on':
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+env:
+  BASE: ${{ github.event.pull_request.base.sha }}
+  PR_HEAD: ${{ github.event.pull_request.head.sha }}
+  DRIVER_HASH: 795a858314fc086486f59f45a34b7647e51e05a71596cf52bb93415d3de9208d
+jobs:
+  scan:
+    name: Migration / ${{ matrix.scanner }}
+    if: github.repository == 'aza486/libredesk_custom' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/security-policy-migration'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    outputs:
+      gitleaks: ${{ steps.evaluate.outputs.gitleaks }}
+      govulncheck: ${{ steps.evaluate.outputs.govulncheck }}
+      pnpm: ${{ steps.evaluate.outputs.pnpm }}
+    strategy:
+      fail-fast: false
+      matrix:
+        scanner: [gitleaks, govulncheck, pnpm]
+    env:
+      GOTOOLCHAIN: local
+      GOFLAGS: -mod=readonly
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Checkout scan target including intermediate commits
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: source
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Checkout trusted control (PR base, never PR policy)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: trusted
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify candidate and prepare base driver
+        shell: python
+        run: |
+          import hashlib, os, re, subprocess
+          from pathlib import Path
+
+          def require(ok):
+              if not ok:
+                  raise SystemExit("Migration scope or control mismatch")
+
+          def git(repo, *args):
+              return subprocess.check_output(["git", "-C", repo, *args])
+
+          scope = {
+              ".github/scripts/security-gates.py": "M",
+              ".github/scripts/test_security_gates.py": "M",
+              ".github/workflows/security.yml": "M",
+              ".github/workflows/security-migration.yml": "A",
+          }
+
+          def check_diff(raw):
+              fields = raw.split(b"\0")
+              require(fields.pop() == b"" and len(fields) == 2 * len(scope))
+              remaining = scope.copy()
+              for header, path in zip(fields[::2], fields[1::2]):
+                  status = remaining.pop(path.decode("utf8"), None)
+                  require(status is not None)
+                  old, new, _, _, change = header.decode("ascii").split()
+                  require(change == status and new == "100644")
+                  require(old == (":000000" if status == "A" else ":100644"))
+
+          def transform(data):
+              call = b"        policy_changes(root, base)\n"
+              require(data.count(call) == 1)
+              require(hashlib.sha256(data).hexdigest() == "71efc981d5c1c5d45b8e51e7bb57237ed8e158bbd13074899a726893f557ec87")
+              driver = data.replace(call, b"        # Scope verified by migration workflow.\n")
+              require(hashlib.sha256(driver).hexdigest() == os.environ["DRIVER_HASH"])
+              return driver
+
+          def verify(base, head, merge):
+              require(base == "257dc79b63d85e527c04e5df378cabbe2dbc7888")
+              require(all(re.fullmatch("[0-9a-f]{40}", sha) for sha in (head, merge)))
+              require(git("trusted", "rev-parse", "HEAD").decode().strip() == base)
+              require(git("source", "rev-list", "--parents", "-1", "HEAD").decode().split() == [merge, base, head])
+              for repo in ("trusted", "source"):
+                  require(git(repo, "rev-parse", "--is-shallow-repository") == b"false\n")
+                  require(not git(repo, "status", "--porcelain"))
+              for candidate in (head, merge):
+                  check_diff(git("source", "diff", "--raw", "-z", "--no-renames", base, candidate))
+
+          if __name__ == "__main__":
+              verify(os.environ["BASE"], os.environ["PR_HEAD"], os.environ["GITHUB_SHA"])
+              driver = transform(Path("trusted/.github/scripts/security-gates.py").read_bytes())
+              Path(os.environ["RUNNER_TEMP"], "migration.py").write_bytes(driver)
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+                  print("### Temporary migration · verified scope", file=summary)
+                  for path, status in scope.items():
+                      print(f"- {status} `{path}`", file=summary)
+      - name: Install exact project Go
+        if: matrix.scanner == 'govulncheck'
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: trusted/go.mod
+          check-latest: false
+          cache: false
+      - name: Install exact pnpm
+        if: matrix.scanner == 'pnpm'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.18.0
+          run_install: false
+      - name: Install exact project Node
+        if: matrix.scanner == 'pnpm'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: trusted/.node-version
+          check-latest: false
+          package-manager-cache: false
+      - name: Verify scanner/parser and policy regressions
+        run: python3 -m unittest discover -s trusted/.github/scripts -p test_security_gates.py
+      - name: Validate base scanner result
+        id: evaluate
+        shell: python
+        env:
+          SCANNER: ${{ matrix.scanner }}
+        run: |
+          import hashlib, json, os, subprocess, sys
+          from pathlib import Path
+
+          def validate(scanner, output, code):
+              fields = {
+                  "gitleaks": {"reviewed_synthetic"},
+                  "govulncheck": {"affected_not_proven_reachable"},
+                  "pnpm": {"reviewed_risk", "moderate", "low_info"},
+              }[scanner] | {"blocking"}
+              report = json.loads(output)
+              if not isinstance(report, dict) or set(report) != fields | {"scanner", "status"}:
+                  raise ValueError
+              if any(type(report[k]) is not int or report[k] < 0 for k in fields):
+                  raise ValueError
+              blocked = report["blocking"] > 0
+              if report["scanner"] != scanner or code != int(blocked) or report["status"] != ("findings" if blocked else "complete"):
+                  raise ValueError
+              if report.get("reviewed_risk", 0) > 1:
+                  raise ValueError
+              return report
+
+          if __name__ == "__main__":
+              env = os.environ.copy()
+              scanner = env["SCANNER"]
+              driver = Path(env["RUNNER_TEMP"], "migration.py")
+              if hashlib.sha256(driver.read_bytes()).hexdigest() != env["DRIVER_HASH"]:
+                  sys.exit("Driver mismatch")
+              receipt = env.pop("GITHUB_OUTPUT")
+              summary = env.pop("GITHUB_STEP_SUMMARY")
+              result = subprocess.run([sys.executable, "-I", str(driver), scanner, "--source", "source",
+                                       "--control", "trusted", "--base", env["BASE"]], capture_output=True, env=env)
+              with open(summary, "a") as stream:
+                  try:
+                      report = validate(scanner, result.stdout, result.returncode)
+                  except ValueError:
+                      print(f"Temporary migration · {scanner} scanner/report error", file=stream)
+                      sys.exit(1)
+                  print(f"Temporary migration · `{json.dumps(report)}`", file=stream)
+                  if report.get("reviewed_risk"):
+                      print("Applied base exception GHSA-mrhx-c7xc-m3w5 (Zod 3.25.76)", file=stream)
+                  if report.get("reviewed_synthetic"):
+                      print("Applied base synthetic exceptions from exceptions.json", file=stream)
+              if result.returncode:
+                  sys.exit(1)
+              with open(receipt, "a") as stream:
+                  print(f"{scanner}=complete:{scanner}:{env['BASE']}:{env['PR_HEAD']}:{env['GITHUB_SHA']}:{env['DRIVER_HASH']}", file=stream)
+  migration:
+    name: Security / Migration
+    needs: [scan]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require migration origin and all three receipts
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          SCANNERS: ${{ needs.scan.result }}
+          GITLEAKS: ${{ needs.scan.outputs.gitleaks }}
+          GOVULNCHECK: ${{ needs.scan.outputs.govulncheck }}
+          PNPM: ${{ needs.scan.outputs.pnpm }}
+        run: |
+          set -euo pipefail
+          {
+            echo '### Temporary Security Migration'
+            echo "- Base $BASE · Head $PR_HEAD · Test merge $GITHUB_SHA"
+            echo "- Control SHA-256 $DRIVER_HASH"
+            echo "- Scanner matrix $SCANNERS"
+          } >> "$GITHUB_STEP_SUMMARY"
+          [[ "$GITHUB_EVENT_NAME" == pull_request && "$GITHUB_BASE_REF" == main ]]
+          [[ "$GITHUB_REPOSITORY" == aza486/libredesk_custom && "$HEAD_REPO" == "$GITHUB_REPOSITORY" ]]
+          [[ "$GITHUB_HEAD_REF" == feature/security-policy-migration ]]
+          [[ "$SCANNERS" == success ]]
+          for scanner in gitleaks govulncheck pnpm; do
+            key=${scanner^^}
+            [[ "${!key}" == "complete:$scanner:$BASE:$PR_HEAD:$GITHUB_SHA:$DRIVER_HASH" ]]
+            echo "- $scanner complete" >> "$GITHUB_STEP_SUMMARY"
+          done

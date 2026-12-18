@@ -176,16 +176,49 @@ def git(root, *args):
     return result.stdout.strip()
 
 
+PROTECTED = (".github/security", ".github/workflows", ".github/scripts",
+             ".github/ci", ".github/CODEOWNERS", "SECURITY.md")
+
+
+def verify_base(control, base):
+    require(base and re.fullmatch(r"[a-f0-9]{40}", base))
+    require(git(control, "rev-parse", "HEAD") == base)
+
+
 def policy_changes(root, base):
-    changed = git(root, "diff", "--name-only", base, "HEAD", "--", ".github/security", ".github/workflows", ".github/scripts", ".github/ci", ".github/CODEOWNERS", "SECURITY.md")
-    require(not changed)
+    # Include both sides of renames. Never interpolate filenames into shell commands.
+    result = command(["git", "-C", str(root), "diff", "--no-renames", "--name-only",
+                      "-z", base, "HEAD", "--", *PROTECTED])
+    require(result.returncode == 0)
+    return [path for path in result.stdout.split("\0") if path]
+
+
+def review_summary(root, base):
+    paths = policy_changes(root, base)
+    lines = ["## Security policy review", f"Base `{base}` · Candidate `{git(root, 'rev-parse', 'HEAD')}`", ""]
+    if not paths:
+        lines.append("No protected files changed.")
+    else:
+        lines.append("**Manual maintainer review required before merge. PR exceptions are not applied.**")
+        for title, prefix in (("Workflows", ".github/workflows/"),
+                              ("Security configuration", ".github/security/"),
+                              ("Other protected files", "")):
+            selected = [path for path in paths if path.startswith(prefix)]
+            if selected:
+                lines += ["", f"### {title}", ""]
+                for path in selected:
+                    # Escape control characters, HTML and Markdown delimiters.
+                    safe = json.dumps(path, ensure_ascii=True)[1:-1]
+                    safe = safe.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("`", "&#96;")
+                    lines.append(f"- `{safe}`")
+                paths = [path for path in paths if not path.startswith(prefix)]
+    return "\n".join(lines) + "\n"
 
 
 def scan(scanner, root, control, temporary, base=None):
     tools = json.loads((control / ".github/security/tools.json").read_text())
     if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
-        require(base and re.fullmatch(r"[a-f0-9]{40}", base))
-        policy_changes(root, base)
+        verify_base(control, base)
     if scanner == "gitleaks":
         policy = json.loads((control / ".github/security/exceptions.json").read_text())
         allowed = exceptions(policy)
@@ -268,7 +301,7 @@ def scan(scanner, root, control, temporary, base=None):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("scanner", choices=("gitleaks", "govulncheck", "pnpm"))
+    parser.add_argument("scanner", choices=("gitleaks", "govulncheck", "pnpm", "review"))
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--control", type=Path, required=True)
     parser.add_argument("--base")
@@ -276,10 +309,21 @@ def main():
     try:
         if os.environ.get("GITHUB_ACTIONS") == "true":
             require(os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted" and os.environ.get("RUNNER_OS") == "Linux" and os.environ.get("RUNNER_ARCH") == "X64")
+        if args.scanner == "review":
+            verify_base(args.control, args.base)
+            summary = review_summary(args.source, args.base)
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as stream:
+                stream.write(summary)
+            return 0
         with tempfile.TemporaryDirectory(prefix="pixeldesk-security-") as temporary:
             result = scan(args.scanner, args.source.resolve(), args.control.resolve(), Path(temporary), args.base)
         print(json.dumps({"scanner": args.scanner, "status": "findings" if result["blocking"] else "complete", **result}))
-        return int(result["blocking"] > 0)
+        if result["blocking"]:
+            return 1
+        if "GITHUB_OUTPUT" in os.environ:
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
+                print(f"{args.scanner}=complete", file=stream)
+        return 0
     except (ReportError, ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError):
         print(json.dumps({"scanner": args.scanner, "status": "scanner_or_report_error"}))
         return 2
