@@ -1,0 +1,475 @@
+name: Release Build
+
+on:
+  push:
+    branches:
+      - feature/continuous-delivery
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-build-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GOTOOLCHAIN: local
+  GOFLAGS: -mod=readonly
+  GOMAXPROCS: '2'
+  NODE_OPTIONS: --max-old-space-size=4096
+  CYPRESS_INSTALL_BINARY: '0'
+
+jobs:
+  build:
+    outputs:
+      transfer: ${{ steps.bind.outputs.transfer }}
+      archive_id: ${{ steps.archive.outputs.artifact-id }}
+      archive_sha: ${{ steps.export.outputs.sha }}
+      image_id: ${{ steps.export.outputs.image }}
+      version: ${{ steps.export.outputs.version }}
+      sums_hash: ${{ steps.evidence.outputs.sums_hash }}
+      artifact_id: ${{ steps.integrity_upload.outputs.artifact-id }}
+    name: Release / Build and verify
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          package_json_file: frontend/package.json
+          run_install: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .node-version
+          check-latest: false
+          package-manager-cache: false
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Setup Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+          check-latest: false
+          cache: true
+
+      - name: Verify toolchains
+        run: |
+          node .github/scripts/check-frontend-toolchain.mjs
+          test "$(go env GOVERSION)" = "go$(awk '$1 == "go" {print $2}' go.mod)"
+          test "$(go env GOOS)/$(go env GOARCH)" = linux/amd64
+          go mod download
+          go mod verify
+
+      - name: Resolve release version
+        run: |
+          VERSION=$(python3 .github/scripts/release_preview.py development)
+          test "$(make -s print-version)" = "$VERSION"
+
+          echo "PIXELDESK_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "Building PixelDesk $VERSION"
+
+      - name: Build PixelDesk
+        run: |
+          export GOBIN="$RUNNER_TEMP/pixeldesk-tools"
+          mkdir -p "$GOBIN"
+          make build STUFFBIN="$GOBIN/stuffbin"
+
+      - name: Verify packed assets
+        run: |
+          go run .github/scripts/verify-runtime-assets.go ./libredesk
+          git diff --exit-code -- go.mod go.sum frontend/pnpm-lock.yaml
+
+      - name: Build Docker image
+        run: |
+          docker build \
+            --platform linux/amd64 \
+            --label "org.opencontainers.image.title=PixelDesk" \
+            --label "org.opencontainers.image.version=$PIXELDESK_VERSION" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            -t pixeldesk:cd-smoke .
+
+      - name: Verify Docker image
+        run: |
+          BUILD=$(docker run --rm --network none \
+            pixeldesk:cd-smoke ./libredesk --version)
+
+          echo "$BUILD"
+
+          grep -F -- "$PIXELDESK_VERSION" <<< "$BUILD"
+          grep -F -- "$(git rev-parse --short HEAD)" <<< "$BUILD"
+
+          docker image inspect pixeldesk:cd-smoke \
+            --format 'Image={{.Id}} Size={{.Size}} Architecture={{.Architecture}}'
+
+      - name: Prepare isolated container scan configuration
+        run: |
+          printf '{}\n' > "$RUNNER_TEMP/pixeldesk-trivy.yaml"
+          : > "$RUNNER_TEMP/pixeldesk-trivy.ignore"
+
+      - name: Scan smoke-tested local image with Trivy
+        id: trivy_scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IMAGE_SRC: docker
+          TRIVY_IGNOREFILE: ${{ runner.temp }}/pixeldesk-trivy.ignore
+          TRIVY_IGNORE_UNFIXED: 'false'
+          TRIVY_SKIP_DB_UPDATE: 'false'
+          TRIVY_SKIP_JAVA_DB_UPDATE: 'false'
+        with:
+          version: v0.77.0
+          scan-type: image
+          image-ref: pixeldesk:cd-smoke
+          scanners: vuln
+          vuln-type: os,library
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: 'false'
+          format: json
+          output: ${{ runner.temp }}/pixeldesk-trivy-image.json
+          # Record every severity first; the next mandatory step enforces the gate.
+          # Scanner/DB errors still return nonzero and stop publication here.
+          exit-code: '0'
+          timeout: 10m
+          cache: 'false'
+          cache-dir: ${{ runner.temp }}/pixeldesk-trivy-cache
+          trivy-config: ${{ runner.temp }}/pixeldesk-trivy.yaml
+
+      - name: Block publication on HIGH or CRITICAL container findings
+        run: |
+          trivy --config "$RUNNER_TEMP/pixeldesk-trivy.yaml" convert \
+            --format table --scanners vuln --severity HIGH,CRITICAL --exit-code 1 \
+            --ignorefile "$RUNNER_TEMP/pixeldesk-trivy.ignore" \
+            "$RUNNER_TEMP/pixeldesk-trivy-image.json"
+
+      - name: Preserve container scan report including failed gates
+        if: ${{ always() && (steps.trivy_scan.outcome == 'success' || steps.trivy_scan.outcome == 'failure') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trivy-container-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pixeldesk-trivy-image.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Generate and verify SBOM and release integrity files
+        id: evidence
+        run: |
+          set -euo pipefail
+
+          EVIDENCE_DIR="$RUNNER_TEMP/pixeldesk-release-evidence"
+          mkdir "$EVIDENCE_DIR"
+          IMAGE_ID=$(docker image inspect pixeldesk:cd-smoke --format '{{.Id}}')
+          ARCHITECTURE=$(docker image inspect pixeldesk:cd-smoke --format '{{.Architecture}}')
+
+          # Resolve the smoke-tested tag to its immutable local image ID. Never rebuild or pull.
+          trivy --config "$RUNNER_TEMP/pixeldesk-trivy.yaml" image \
+            --image-src docker --format cyclonedx --list-all-pkgs --timeout 10m \
+            --ignorefile "$RUNNER_TEMP/pixeldesk-trivy.ignore" \
+            --output "$EVIDENCE_DIR/sbom.cdx.json" "$IMAGE_ID"
+
+          cp "$RUNNER_TEMP/pixeldesk-trivy-image.json" "$EVIDENCE_DIR/trivy-image.json"
+          python3 .github/scripts/cd-integrity.py --directory "$EVIDENCE_DIR" \
+            --image-id "$IMAGE_ID" --architecture "$ARCHITECTURE"
+          test "$(docker image inspect pixeldesk:cd-smoke --format '{{.Id}}')" = "$IMAGE_ID"
+
+          (
+            cd "$EVIDENCE_DIR"
+            sha256sum sbom.cdx.json trivy-image.json build-metadata.json > SHA256SUMS
+            sha256sum -c SHA256SUMS
+            echo "sums_hash=$(sha256sum SHA256SUMS | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+          )
+          echo "CD_LOCAL_IMAGE_ID=$IMAGE_ID" >> "$GITHUB_ENV"
+
+      - name: Preserve verified SBOM and integrity evidence
+        id: integrity_upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pixeldesk-integrity-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/pixeldesk-release-evidence/sbom.cdx.json
+            ${{ runner.temp }}/pixeldesk-release-evidence/trivy-image.json
+            ${{ runner.temp }}/pixeldesk-release-evidence/build-metadata.json
+            ${{ runner.temp }}/pixeldesk-release-evidence/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Export verified development image
+        id: export
+        run: |
+          test "$(docker image inspect pixeldesk:cd-smoke --format '{{.Id}}')" = "$CD_LOCAL_IMAGE_ID"
+          docker save --output "$RUNNER_TEMP/image.tar" pixeldesk:cd-smoke
+          checksum=$(sha256sum "$RUNNER_TEMP/image.tar")
+          {
+            echo "sha=${checksum%% *}"
+            echo "image=$CD_LOCAL_IMAGE_ID"
+            echo "version=$PIXELDESK_VERSION"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload development image for one day
+        id: archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-dev-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/image.tar
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Bind image transfer to build attempt
+        id: bind
+        env:
+          ARCHIVE_ID: ${{ steps.archive.outputs.artifact-id }}
+          ARCHIVE_SHA: ${{ steps.export.outputs.sha }}
+        run: |
+          echo "transfer=$GITHUB_SHA/$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT/$ARCHIVE_ID/$ARCHIVE_SHA/$CD_LOCAL_IMAGE_ID/$PIXELDESK_VERSION" >> "$GITHUB_OUTPUT"
+
+  publishing:
+    name: Release / Publish verified development image
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
+    env:
+      ARCHIVE_ID: ${{ needs.build.outputs.archive_id }}
+      ARCHIVE_SHA: ${{ needs.build.outputs.archive_sha }}
+      CD_LOCAL_IMAGE_ID: ${{ needs.build.outputs.image_id }}
+      PIXELDESK_VERSION: ${{ needs.build.outputs.version }}
+      TRANSFER: ${{ needs.build.outputs.transfer }}
+    steps:
+      - name: Validate image transfer
+        run: |
+          [[ "$ARCHIVE_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$ARCHIVE_SHA" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$CD_LOCAL_IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$PIXELDESK_VERSION" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-dev$ ]]
+          test "$TRANSFER" = "$GITHUB_SHA/$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT/$ARCHIVE_ID/$ARCHIVE_SHA/$CD_LOCAL_IMAGE_ID/$PIXELDESK_VERSION"
+
+      - name: Download exact image archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.archive_id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/transfer
+          digest-mismatch: error
+
+      - name: Verify and load development image
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/transfer"
+          [[ -f image.tar && ! -L image.tar ]]
+          printf '%s  image.tar\n' "$ARCHIVE_SHA" | sha256sum -c -
+          docker load --input image.tar
+          inspect() {
+            docker image inspect pixeldesk:cd-smoke --format "$1"
+          }
+          test "$(inspect '{{.Id}}')" = "$CD_LOCAL_IMAGE_ID"
+          test "$(inspect '{{.Os}}/{{.Architecture}}')" = linux/amd64
+          test "$(inspect '{{index .Config.Labels "org.opencontainers.image.version"}}')" = "$PIXELDESK_VERSION"
+          test "$(inspect '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$GITHUB_SHA"
+
+      - name: Publish development image to GHCR
+        id: publish
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          DOCKER_CONFIG="$(mktemp -d)"
+          export DOCKER_CONFIG
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io \
+            -u "$GITHUB_ACTOR" --password-stdin
+
+          unset GHCR_TOKEN
+
+          IMAGE="ghcr.io/aza486/pixeldesk"
+          TAG="${PIXELDESK_VERSION#v}-${GITHUB_SHA:0:12}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          TARGET="$IMAGE:$TAG"
+
+          LOCAL_ID=$(docker image inspect pixeldesk:cd-smoke --format '{{.Id}}')
+
+          test "$LOCAL_ID" = "$CD_LOCAL_IMAGE_ID"
+          docker tag "$LOCAL_ID" "$TARGET"
+          docker push "$TARGET"
+
+          docker image rm "$TARGET"
+          docker pull "$TARGET"
+
+          test "$(docker image inspect "$TARGET" --format '{{.Id}}')" = "$LOCAL_ID"
+
+          DIGEST=$(docker image inspect "$TARGET" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep -F "$IMAGE@sha256:")
+
+          REGISTRY_DIGEST=${DIGEST#"$IMAGE@"}
+          [[ "$DIGEST" == "$IMAGE@$REGISTRY_DIGEST" && "$REGISTRY_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "digest=$REGISTRY_DIGEST" >> "$GITHUB_OUTPUT"
+          echo "GHCR_IMAGE=$TARGET" >> "$GITHUB_ENV"
+          echo "GHCR_DIGEST=$DIGEST" >> "$GITHUB_ENV"
+
+          docker logout ghcr.io
+
+      - name: Build summary
+        run: |
+          {
+            echo "## PixelDesk release build"
+            echo ""
+            echo "- Version: $PIXELDESK_VERSION"
+            echo "- Commit: $GITHUB_SHA"
+            echo "- Platform: linux/amd64"
+            echo "- Packed assets: verified"
+            echo "- Docker image: verified"
+            echo "- Container Security Gate: passed"
+            echo "- SBOM: CycloneDX JSON 1.7, validated with components"
+            echo "- File SHA-256 checksums: verified (unsigned)"
+            echo "- Evidence artifact: pixeldesk-integrity-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+            echo "- Local image config ID: $CD_LOCAL_IMAGE_ID"
+            echo "- Registry publication: successful"
+            echo "- Provenance pending. Withhold approval until the verification job succeeds."
+            echo "- Image: $GHCR_IMAGE"
+            echo "- Registry manifest digest: $GHCR_DIGEST"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  provenance:
+    outputs:
+      verification: ${{ steps.verify.outcome }}
+      attestation_id: ${{ steps.sign.outputs.attestation-id }}
+    name: Release / Sign and verify provenance
+    needs: publishing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      DIGEST: ${{ needs.publishing.outputs.digest }}
+    steps:
+      - name: Validate registry subject and authenticate
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          test "$GITHUB_REPOSITORY" = aza486/libredesk_custom
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Sign SLSA build provenance
+        id: sign
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/aza486/pixeldesk
+          subject-digest: ${{ needs.publishing.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Verify the newly signed bundle against GHCR
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.sign.outputs.bundle-path }}
+        run: |
+          test -s "$BUNDLE"
+          gh attestation verify "oci://ghcr.io/aza486/pixeldesk@$DIGEST" \
+            --bundle "$BUNDLE" --repo aza486/libredesk_custom \
+            --signer-workflow aza486/libredesk_custom/.github/workflows/release.yml \
+            --source-digest "$GITHUB_SHA" --predicate-type https://slsa.dev/provenance/v1
+
+      - name: Provenance summary
+        if: always()
+        env:
+          SIGNED: ${{ steps.sign.outcome }}
+          VERIFIED: ${{ steps.verify.outcome }}
+        run: |
+          {
+            echo "## PixelDesk build provenance"
+            echo "- Signing and registry upload: $SIGNED"
+            echo "- Verification: $VERIFIED"
+            if [[ "$SIGNED" != success || "$VERIFIED" != success ]]; then
+              echo "**Not approved. The image may already exist in GHCR.**"
+            fi
+            if [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "- Registry digest: $DIGEST"
+              echo '~~~bash'
+              echo "gh attestation verify oci://ghcr.io/aza486/pixeldesk@$DIGEST --repo aza486/libredesk_custom --signer-workflow aza486/libredesk_custom/.github/workflows/release.yml --source-digest $GITHUB_SHA --predicate-type https://slsa.dev/provenance/v1"
+              echo '~~~'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clear registry login
+        if: always()
+        run: |
+          if [[ -f "$HOME/.docker/config.json" ]]; then
+            docker logout ghcr.io
+          fi
+
+  release-dry-run:
+    name: Release / Preview development evidence
+    needs: [build, publishing, provenance]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout release history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Restore fork comparison tag in this checkout only
+        run: |
+          set -euo pipefail
+
+          base=59442bf3f72317fb4db5d851bc91f2b3da525d44
+
+          git merge-base --is-ancestor "$base" "$GITHUB_SHA"
+
+          if git show-ref --verify --quiet refs/tags/v2.7.1; then
+            test "$(git rev-parse 'refs/tags/v2.7.1^{commit}')" = "$base"
+          else
+            git tag --no-sign v2.7.1 "$base"
+          fi
+
+      - name: Download development evidence from this attempt
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pixeldesk-integrity-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/development-evidence
+          digest-mismatch: error
+
+      - name: Validate development evidence and prepare preview
+        env:
+          PROVENANCE: ${{ needs.provenance.result }}
+          VERIFY_RESULT: ${{ needs.provenance.outputs.verification }}
+          ATTESTATION_ID: ${{ needs.provenance.outputs.attestation_id }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          DIGEST: ${{ needs.publishing.outputs.digest }}
+          SUMS_HASH: ${{ needs.build.outputs.sums_hash }}
+        run: python3 .github/scripts/release_preview.py release-dry-run
+
+      - name: Upload development release preview
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-preview-dev-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/release-preview/release-preview.md
+            ${{ runner.temp }}/release-preview/release-manifest.json
+          if-no-files-found: error
+          retention-days: 14

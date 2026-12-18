@@ -1,8 +1,17 @@
 # Try to get the commit hash from 1) git 2) the VERSION file 3) fallback.
 LAST_COMMIT := $(or $(shell git rev-parse --short HEAD 2> /dev/null),$(shell head -n 1 VERSION | grep -oP -m 1 "^[a-z0-9]+$$"), "")
 
-# Try to get the semver from 1) git 2) the VERSION file 3) fallback.
-VERSION := $(or $(LIBREDESK_VERSION),$(shell git describe --tags --abbrev=0 2> /dev/null),$(shell grep -oP 'tag: \Kv\d+\.\d+\.\d+(-[a-zA-Z0-9.-]+)?' VERSION),"v0.0.0")
+# Explicit release version, with compatibility for legacy build callers.
+RELEASE_VERSION := $(strip $(file <RELEASE_VERSION))
+ifeq ($(RELEASE_VERSION),)
+$(error RELEASE_VERSION is missing or empty)
+endif
+
+VERSION := $(or $(PIXELDESK_VERSION),$(LIBREDESK_VERSION),$(addsuffix -dev,$(RELEASE_VERSION)))
+
+ifeq ($(strip $(VERSION)),)
+$(error No build version configured)
+endif
 
 BUILDSTR := ${VERSION} (\#${LAST_COMMIT} $(shell date -u +"%Y-%m-%dT%H:%M:%S%z"))
 
@@ -120,3 +129,8 @@ test-db:
 .PHONY: test-db-down
 test-db-down:
 	docker rm -f libredesk-test-db
+
+# Print the effective application version without building.
+.PHONY: print-version
+print-version:
+	@printf '%s\n' "$(VERSION)"
