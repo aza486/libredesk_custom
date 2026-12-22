@@ -6,6 +6,38 @@ Die Release-Dateien aus dem offiziellen GitHub-Release beziehen. Im Downloadverz
 
 Unter localhost:9000 anmelden und den n8n-Owner über Loopback an Port 5678 einrichten. Private Workflow-Definitionen separat prüfen und ohne historische Zugangsdaten importieren. Neue eingeschränkte Principals aus state/roles.env entsprechend ihren Rollen zuordnen. SMTP, Learning-Clients, Webhooks und externe Provider erst nach vollständiger Konfiguration aktivieren. Vor einem erneuten Lauf dieselbe Installation und denselben Daemon verwenden.
 
+## Geführte logische Migration auf ein leeres Ziel
+
+Dieser Quellstand ergänzt den Komfortaufruf:
+
+```bash
+sudo ./install.sh --migration
+```
+
+Der Aufruf verwendet unverändert `restore.py`. Er fragt das Exportverzeichnis und
+Online-/Offline-Bezug ab. Online ist die Voreinstellung mit Attestationsprüfung und
+Downloads. Offline werden die **vor dem Transfer unabhängig verifizierte**
+Linux-amd64-Image-ID und die lokal geladene Referenz abgefragt. Für die Referenz
+kann die bereits verifizierte ID übernommen werden; aus lokalen Tags oder
+Image-Labels wird kein Vertrauensnachweis abgeleitet. Bereits übergebene Optionen
+werden erhalten. Ohne Terminal vollständige Optionen mit `--restore` verwenden.
+`--migration --help` zeigt die Optionen. Abbruch mit Strg+C ist möglich.
+
+**Unterschied:** `--migration` beziehungsweise `--restore` importiert logische
+Dumps und Dateien auf einen leeren, dedizierten Docker-Daemon und erhält die
+Quarantäne. `--migrate --backup <neues-Verzeichnis>` ersetzt dagegen das Image einer
+bestehenden lokalen Compose-Installation unter Erhalt ihrer Ressourcen und
+vorheriger Kaltkopie. Es ist kein Serverumzug. `--upgrade` und `--rollback` bleiben
+unverändert. `./install.sh` beziehungsweise `./install.sh --fresh` installiert
+weiterhin mit leeren Geschäftsdaten.
+
+Die folgenden Restore-Abschnitte gelten vollständig auch für `--migration`:
+Paketidentität, leeres Ziel, unabhängiger Offline-Nachweis, Archivprüfung,
+Bootstrap-Nachweis, Passwortrotation und Abschottung werden nicht umgangen.
+Das Exportverzeichnis hat keinen automatisch geratenen Standardwert. Der
+Komfortaufruf ist erst nach Integration und Veröffentlichung dieses Quellstands
+Bestandteil eines freigegebenen Installationspakets.
+
 ## Backup, Update und Rollback
 
 In einem Wartungsfenster Schreibzugriffe sperren und Anwendung, Worker und n8n anhalten. Beide PostgreSQL-Datenbanken samt Rollen sichern, konsistente Snapshots der Volumes einschließlich Redis und n8n-SQLite erstellen. Uploads, Konfiguration, CA, private Schlüssel und sämtliche state-Dateien verschlüsselt sichern. Aktuellen Digest, Compose-Projektnamen, Netzwerke, Images und Release-Paket protokollieren. Restore auf isolierter VM testen. Für ein Update zuerst einen Klon mit wiederhergestellten Daten und bisherigen Schlüsseln gegen das neue Release testen. Freigabe und Umschaltung manuell durchführen. Bei Schemaänderungen für den Rollback Daten, Images und Konfiguration gemeinsam auf den gesicherten Stand zurückbringen. Das Fresh-Install-Skript ist für Wiederholungen derselben Version vorgesehen.
@@ -44,7 +76,7 @@ Der Maintainer ermittelt im ursprünglichen Publish-Run die genehmigten vier Ein
 
 ## Migration, Upgrade und Rollback auf dem Compose-Host
 
-Auf raptor2 die Befehle **im Linux-Gast** ausführen. Auf Bare Metal gilt derselbe Ablauf. Ein externer VM-Snapshot ist eine zusätzliche Sicherungsmöglichkeit. Fresh-Installationen verwenden weiterhin `./install.sh --fresh`.
+Auf dem dedizierten Testserver die Befehle **im Linux-Gast** ausführen. Auf Bare Metal gilt derselbe Ablauf. Ein externer VM-Snapshot ist eine zusätzliche Sicherungsmöglichkeit. Fresh-Installationen verwenden weiterhin `./install.sh --fresh`.
 
 ```bash
 ./install.sh --migrate --backup /mnt/backup/pixeldesk-vor-migration
@@ -60,7 +92,7 @@ Nach Versions- und Digest-Prüfung sowie expliziter Bestätigung stoppt der Inst
 
 Bei Abbruch die Wartungssperre beibehalten. Vor abgeschlossenem Backup wurde die Anwendung noch nicht ersetzt. Nach Behebung des Sicherungsfehlers zuerst bestehende Datendienste, danach bisherige Schreibdienste starten. Für den geprüften Wiederherstellungspunkt --rollback verwenden. Er verlangt dieselbe Host-/Daemon- und Speicheridentität. Vor dem Restore sichert der Installer den verdrängten Zustand und legt bestehende Dateien separat ab. Bei unterbrochenem Restore Dienste gestoppt lassen, beide Sicherungen und das Log prüfen. Verschlüsselte Backups mit gesonderten Zugriffs- und Aufbewahrungsregeln verwalten.
 
-Auf raptor2 mit synthetischen Daten Migration, Upgrade, absichtlich unterbrochenen App-Start und Rollback durchspielen. Vorher und nachher System-Login, Ticket und Upload, beide PostgreSQL-Kataloge, Redis, n8n-Workflow und Credential-Entschlüsselung sowie Netzwerk- und Volume-Identitäten vergleichen. Erst danach den Verkehr freigeben.
+Auf dem dedizierten Testserver mit synthetischen Daten Migration, Upgrade, absichtlich unterbrochenen App-Start und Rollback durchspielen. Vorher und nachher System-Login, Ticket und Upload, beide PostgreSQL-Kataloge, Redis, n8n-Workflow und Credential-Entschlüsselung sowie Netzwerk- und Volume-Identitäten vergleichen. Erst danach den Verkehr freigeben.
 
 ## Logischen Produktionsdatensatz in eine abgeschottete Testinstallation importieren
 
@@ -78,11 +110,11 @@ Für **Offline-Betrieb** auf einem vertrauenswürdigen Rechner das Release, den 
 ./install.sh --restore --data-dir /mnt/geschuetzter-export --offline-image-id "$VERIFIZIERTE_IMAGE_ID"
 ```
 
-Dieser Modus arbeitet ausschließlich mit lokalen Images. Die Vorabprüfung der Provenance ist Teil des Offline-Transfers. Zusätzliche Absicherung auf raptor2: während des Imports die externe Netzverbindung der Test-VM trennen. Im Online-Modus werden Images und Anonymizer-Abhängigkeiten vor dem Start der importierten Dienste bereitgestellt.
+Dieser Modus arbeitet ausschließlich mit lokalen Images. Die Vorabprüfung der Provenance ist Teil des Offline-Transfers. Zusätzliche Absicherung auf dem dedizierten Testserver: während des Imports die externe Netzverbindung der Test-VM trennen. Im Online-Modus werden Images und Anonymizer-Abhängigkeiten vor dem Start der importierten Dienste bereitgestellt.
 
 Die Testkopie deaktiviert bestehende Inboxen, Webhooks und Automationsregeln. In SQLite werden Workflow-Aktivierungen, registrierte Webhooks und wartende Ausführungen stillgelegt. Community-Nodes bleiben auf dem Datenträger. n8n und Anonymizer erhalten ausschließlich Container-Loopback, die Anwendung und ihre DB-Dienste ein internes Netz. Netzwerke und Workflow-Aktivierung bis zum Ende der Testabnahme so belassen.
 
-**Abbruch und Wiederanlauf:** Ein vollständig geprüfter Lauf hinterlässt restore-state/COMPLETE. Fehlt diese Datei, ist die Testinstanz nicht abgenommen. Bei behandelbaren Importfehlern stoppt das Skript das Compose-Projekt und erhält dessen Daten. Nach Hostausfall vor Diagnose sicherstellen, dass die Testinstanz weiterhin abgeschottet ist. Keine Dumps in teilweise befüllte Datenbanken erneut einspielen. Den fehlerhaften Zielstand für die Diagnose belassen und nach Korrektur des Exports oder der Voraussetzungen den gleichen Aufruf auf einem neuen leeren Testdaemon mit frischem Paketverzeichnis wiederholen. Auf raptor2 anschließend ein bekanntes synthetisches Ticket mit Upload prüfen, beide Rollensätze und Schema-Versionen vergleichen sowie n8n-Anmeldedaten anhand eines freigegebenen Offline-Testfalls auf Entschlüsselbarkeit prüfen.
+**Abbruch und Wiederanlauf:** Ein vollständig geprüfter Lauf hinterlässt restore-state/COMPLETE. Fehlt diese Datei, ist die Testinstanz nicht abgenommen. Bei behandelbaren Importfehlern stoppt das Skript das Compose-Projekt und erhält dessen Daten. Nach Hostausfall vor Diagnose sicherstellen, dass die Testinstanz weiterhin abgeschottet ist. Keine Dumps in teilweise befüllte Datenbanken erneut einspielen. Den fehlerhaften Zielstand für die Diagnose belassen und nach Korrektur des Exports oder der Voraussetzungen den gleichen Aufruf auf einem neuen leeren Testdaemon mit frischem Paketverzeichnis wiederholen. Auf dem dedizierten Testserver anschließend ein bekanntes synthetisches Ticket mit Upload prüfen, beide Rollensätze und Schema-Versionen vergleichen sowie n8n-Anmeldedaten anhand eines freigegebenen Offline-Testfalls auf Entschlüsselbarkeit prüfen.
 
 Beim Restore zeigt die Konsole den Dienst und den aktuellen Arbeitsschritt. Für den pg-n8n-Import werden Client-Lesbarkeit des Custom-Archivs, PostgreSQL-Hauptversion 16 und Verfügbarkeit von vector und pgcrypto geprüft. Der Import braucht im DB-Container vorübergehend zusätzlichen freien Platz in Größe des komprimierten Dumps. Ein Fehler im transaktionalen pg_restore kann sämtliche zuvor in dieser Transaktion erzeugten Tabellen zurückrollen. Für den Abnahmebericht nur die ausgegebene Phase, Kategorie, Versionsnummern und den Exitcode erfassen. Bei unbekannter Kategorie bleibt die Detailursache offen.
 

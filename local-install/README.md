@@ -3,8 +3,9 @@
 PixelDesk erhält **eine vollständige Installation** aus Anwendung, PostgreSQL,
 Redis, n8n, pgvector, Anonymizer sowie Learning- und Integrationsinfrastruktur.
 Es gibt keine Basis-/Erweitert-Auswahl. Die folgenden Schritte beschreiben den
-derzeitigen manuellen technischen Ablauf; ein universeller Fresh-/Restore-/Upgrade-
-Installer ist noch nicht implementiert. Die Installation ist nach Schritt 1 noch
+manuellen technischen Ablauf als Hintergrund. Der paketierte Fresh-/Restore-/
+Upgrade-Installer und der geführte Migrationsaufruf sind in [INSTALL.md](INSTALL.md)
+beschrieben; ihre Verfügbarkeit hängt vom freigegebenen Paketstand ab. Die Installation ist nach Schritt 1 noch
 nicht vollständig. Bereitstellung aller Komponenten und Aktivierung einzelner
 KI-Funktionen sind getrennt: Fehlende Providerzugänge dürfen keine erfundenen
 Zugangsdaten oder unvollständigen Clientkonfigurationen erzeugen.
