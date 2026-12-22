@@ -13,13 +13,13 @@ def package(out, version, digest, commit):
     if not re.fullmatch('[a-f0-9]{40}', commit):
         raise ValueError('invalid candidate commit')
     files = ['LICENSE','config.sample.toml','docker-compose.yml','local-install/install.sh',
-             'local-install/setup.py','local-install/INSTALL.md','local-install/n8n/docker-compose.yml']
+             'local-install/lifecycle.py','local-install/setup.py','local-install/INSTALL.md','local-install/n8n/docker-compose.yml']
     files += [name for name in subprocess.check_output(
         ['git','ls-files','local-install/n8n/anonymizer','local-install/n8n-postgres'],text=True).splitlines()
               if '/tests/' not in name]
     with tarfile.open(out/f'pixeldesk-{version}-linux-amd64.tar.gz','w:gz') as archive:
-        for name in files + ['registry-digest.txt','release-commit.txt']:
-            data = (digest+'\n').encode() if name=='registry-digest.txt' else ((commit+'\n').encode() if name=='release-commit.txt' else Path(name).read_bytes())
+        for name in files + ['registry-digest.txt','release-commit.txt','release-version.txt']:
+            data = (digest+'\n').encode() if name=='registry-digest.txt' else ((commit+'\n').encode() if name=='release-commit.txt' else ((version+'\n').encode() if name=='release-version.txt' else Path(name).read_bytes()))
             if name=='docker-compose.yml':
                 if data.count(b'    build: .\n')!=1:
                     raise ValueError('unexpected app build contract')

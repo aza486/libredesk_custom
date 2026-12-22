@@ -44,10 +44,18 @@ jobs:
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           python3 .github/scripts/finalize_release.py
+      - name: Preserve verified public assets for recovery
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: stable-assets-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist-release/
+          if-no-files-found: error
+          retention-days: 14
       - name: Create tag and draft, promote exact manifest and publish
         run: |
           set -euo pipefail
           image=ghcr.io/aza486/pixeldesk
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$COMMIT"
           # Ref creation fails atomically on collision.
           gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$VERSION" -f "sha=$COMMIT" >/dev/null
           gh release create "$VERSION" --verify-tag --draft --title "PixelDesk $VERSION" --notes-file dist-release/release-notes.md dist-release/*

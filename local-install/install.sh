@@ -3,6 +3,11 @@ set -euo pipefail
 umask 077
 cd -- "$(dirname -- "$0")"
 die() { echo "$*" >&2; exit 1; }
+case "${1:---fresh}" in
+  --fresh) (( $# <= 1 )) || die 'Usage: install.sh --fresh';;
+  --migrate|--upgrade|--rollback) exec python3 lifecycle.py "$@";;
+  *) die 'Expected --fresh, --migrate, --upgrade or --rollback';;
+esac
 [[ $(uname -sm) == 'Linux x86_64' ]] || die 'Linux amd64 required'
 for cmd in docker python3 curl gh psql openssl flock; do command -v "$cmd" >/dev/null || die "Missing $cmd"; done
 exec 9>.install.lock

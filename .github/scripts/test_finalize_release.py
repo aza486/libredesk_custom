@@ -48,3 +48,31 @@ class Finalization(unittest.TestCase):
             self.assertNotIn('build:',(root/'docker-compose.yml').read_text())
             (root/'registry-digest.txt').write_text('changed')
             self.assertNotEqual(init().returncode,0)
+
+class PublicationBoundary(unittest.TestCase):
+    def test_exact_commit(self):
+        from finalize_release import verify_commit
+        a, b = 'a'*40, 'b'*40
+        branch = dict(protected=True, commit=dict(sha=a))
+        verify_commit(a, a, a, branch)
+        for args in ((b,a,a,branch),(a,b,a,branch),(a,a,b,branch),(a,a,a,dict(branch,protected=False))):
+            with self.assertRaises(ValueError):
+                verify_commit(*args)
+
+    def test_private_report(self):
+        import hashlib
+        from finalize_release import public_manifest, FILES
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)
+            for name in FILES:
+                (path/name).write_bytes(name.encode())
+            hashes = {n:hashlib.sha256(n.encode()).hexdigest() for n in FILES}
+            m = dict(application_version='v2.9.0', sha256=dict(hashes))
+            m['sha256']['trivy-image.json'] = 'bad'
+            with self.assertRaises(ValueError):
+                public_manifest(m,path,'a'*40)
+            m['sha256'] = hashes
+            public_manifest(m,path,'a'*40)
+            self.assertFalse((path/'trivy-image.json').exists())
+            self.assertEqual(set(m['sha256']),set(FILES)-{'trivy-image.json'})
+            self.assertEqual(set(m['planned_assets']),set(m['sha256']))

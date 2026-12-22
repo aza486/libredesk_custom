@@ -29,6 +29,20 @@ def validate(env, run, manifest, metadata):
             and metadata['architecture'] == 'amd64')
 
 
+def verify_commit(candidate, workflow, checkout, branch):
+    require(branch['protected'] is True and candidate == workflow == checkout == branch['commit']['sha'])
+
+
+def public_manifest(manifest, directory, commit):
+    raw = 'trivy-image.json'
+    hashes = {name: hashlib.sha256((directory/name).read_bytes()).hexdigest() for name in FILES}
+    require(manifest['sha256'] == hashes)
+    (directory/raw).unlink()  # The verified candidate archive retains the full report.
+    manifest['sha256'] = {name: value for name, value in hashes.items() if name != raw}
+    manifest['planned_assets'] = sorted(path.name for path in directory.iterdir())
+    manifest.update(mode='stable', release_version=manifest['application_version'], installer_commit=commit)
+
+
 def main():
     e = os.environ
     sha, rid, target, digest = (e[k] for k in ('COMMIT', 'CANDIDATE', 'VERSION', 'DIGEST'))
@@ -36,8 +50,7 @@ def main():
     require(re.fullmatch('[1-9][0-9]*', rid) and re.fullmatch('[a-f0-9]{40}', sha))
     root = 'repos/' + REPO
     branch, = api(root + '/branches/main')
-    require(branch['protected'] is True and branch['commit']['sha'] == e['GITHUB_SHA'])
-    subprocess.run(['git', 'merge-base', '--is-ancestor', sha, e['GITHUB_SHA']], check=True)
+    verify_commit(sha, e['GITHUB_SHA'], subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(), branch)
     require(subprocess.check_output(['git','show',sha+':RELEASE_VERSION'],text=True).strip() == target)
     run, = api(f'{root}/actions/runs/{rid}')
     name = f"release-preview-stable-candidate-{sha}-{rid}-{run['run_attempt']}"
@@ -68,7 +81,7 @@ def main():
                     '--source-ref','refs/heads/main','--predicate-type','https://slsa.dev/provenance/v1'],check=True)
     subprocess.run(['python3','local-install/package.py',str(out.resolve()),target,digest,sha],check=True)
     shutil.copyfile('local-install/RELEASE-NOTES.md',out/'release-notes.md')
-    m.update(mode='stable',release_version=target,installer_commit=e['GITHUB_SHA'])
+    public_manifest(m, out, sha)
     (out/'release-manifest.json').write_text(json.dumps(m,indent=2)+'\n')
     (out/'SHA256SUMS').write_text(''.join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n"
                                            for p in sorted(out.iterdir()) if p.name!='SHA256SUMS'))
