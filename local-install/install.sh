@@ -6,8 +6,9 @@ die() { echo "$*" >&2; exit 1; }
 case "${1:---fresh}" in
   --fresh) (( $# <= 1 )) || die 'Usage: install.sh --fresh';;
   --restore) shift; exec python3 restore.py "$@";;
+  --migration) shift; exec python3 restore.py --interactive "$@";;
   --migrate|--upgrade|--rollback) exec python3 lifecycle.py "$@";;
-  *) die 'Expected --fresh, --migrate, --upgrade, --rollback or --restore';;
+  *) die 'Expected --fresh, --migration, --migrate, --upgrade, --rollback or --restore';;
 esac
 [[ $(uname -sm) == 'Linux x86_64' ]] || die 'Linux amd64 required'
 for cmd in docker python3 curl gh psql openssl flock; do command -v "$cmd" >/dev/null || die "Missing $cmd"; done

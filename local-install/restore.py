@@ -245,13 +245,65 @@ def import_database(exec_cmd, svc, dbname, folder, data, sql):
             print('Temporary archive cleanup failed; keep target quarantined.',file=sys.stderr)
 
 
+def parse_args(argv=None):
+    parser=argparse.ArgumentParser(description='Logischer Restore auf ein leeres, abgeschottetes Ziel.')
+    parser.add_argument('--interactive',action='store_true',help='Fehlende Angaben interaktiv abfragen (--migration)')
+    parser.add_argument('--data-dir',type=Path,help='Verzeichnis des vollständigen, vertrauenswürdigen Exports')
+    parser.add_argument('--offline-image-id',help='Vor dem Transfer unabhängig verifizierte Linux-amd64-Image-ID')
+    parser.add_argument('--offline-image-ref',help='Lokal geladene Referenz; nur zusammen mit verifizierter Image-ID')
+    args=parser.parse_args(argv)
+
+    def ask(prompt, default=None):
+        if not sys.stdin.isatty():
+            raise RestoreFailure('Fehlende Angaben benötigen ein Terminal. Alternativ --restore mit vollständigen Optionen verwenden.')
+        while True:
+            try:
+                value=input(prompt+(f' [{default}]' if default is not None else '')+': ').strip()
+            except EOFError:
+                raise RestoreFailure('Migration abgebrochen: Eingabe beendet. Es wurden noch keine Dienste gestartet.') from None
+            if value:
+                return value
+            if default is not None:
+                return default
+            print('Bitte einen Wert angeben.',flush=True)
+
+    if args.interactive:
+        print('Logische Migration: vorhandenen Export auf ein leeres, dediziertes Docker-Ziel importieren.\n'
+              'Kein In-place-Update (--migrate). Importierte Dienste bleiben abgeschottet; '
+              'Postfächer und Workflows werden deaktiviert.',flush=True)
+        if args.data_dir is None:
+            args.data_dir=Path(ask('Datenverzeichnis des vollständigen Exports'))
+        offline=bool(args.offline_image_id or args.offline_image_ref)
+        if not offline:
+            while True:
+                mode=ask('Image-Bezug: online (Attestation und Downloads) oder offline (vorab geprüft)', 'online').lower()
+                if mode in ('online','offline'):
+                    offline=mode=='offline'
+                    break
+                print('Bitte online oder offline wählen.',flush=True)
+        if offline:
+            print('Die erwartete Image-ID muss vor dem Transfer unabhängig verifiziert worden sein. '
+                  'Nicht aus dem ungeprüften Zielimage übernehmen.',flush=True)
+            if not args.offline_image_id:
+                while True:
+                    value=ask('Unabhängig verifizierte Linux-amd64-Image-ID (sha256:...)')
+                    if re.fullmatch('sha256:[0-9a-f]{64}',value):
+                        args.offline_image_id=value
+                        break
+                    print('Image-ID muss sha256: und 64 kleine Hex-Zeichen enthalten.',flush=True)
+            if not args.offline_image_ref:
+                args.offline_image_ref=ask('Lokal geladene Image-Referenz (Tag oder ID)',args.offline_image_id)
+    if args.data_dir is None:
+        parser.error('--data-dir ist erforderlich (oder --migration für die geführte Eingabe).')
+    if args.offline_image_ref and (not args.offline_image_id or args.offline_image_ref.startswith('-')):
+        parser.error('--offline-image-ref benötigt eine verifizierte --offline-image-id und eine gültige Referenz.')
+    if args.offline_image_id and not re.fullmatch('sha256:[0-9a-f]{64}',args.offline_image_id):
+        parser.error('--offline-image-id muss sha256: und 64 kleine Hex-Zeichen enthalten.')
+    return args
+
+
 def main():
-    parser=argparse.ArgumentParser()
-    parser.add_argument('--data-dir',type=Path,required=True)
-    parser.add_argument('--offline-image-id',help='Image ID independently verified before offline transfer')
-    parser.add_argument('--offline-image-ref',help='Preloaded local tag/reference when Docker cannot resolve the verified ID')
-    args=parser.parse_args()
-    check(not args.offline_image_ref or (args.offline_image_id and not args.offline_image_ref.startswith('-')), 'Invalid offline reference')
+    args=parse_args()
     base=Path.cwd()
     data=args.data_dir.resolve(strict=True)
     check(os.geteuid()==0 and os.uname().machine=='x86_64','Local root and Linux amd64 required')
@@ -424,6 +476,8 @@ if __name__=='__main__':
     os.umask(0o077)
     try:
         main()
+    except KeyboardInterrupt:
+        sys.exit("Migration/Restore abgebrochen. Falls der Import bereits lief: Ziel abgeschottet lassen und Wiederherstellungshinweise prüfen.")
     except RestoreFailure as exc:
         sys.exit(str(exc))
     except Exception as exc:
