@@ -13,7 +13,7 @@ def package(out, version, digest, commit):
     if not re.fullmatch('[a-f0-9]{40}', commit):
         raise ValueError('invalid candidate commit')
     files = ['LICENSE','config.sample.toml','docker-compose.yml','local-install/install.sh',
-             'local-install/lifecycle.py','local-install/setup.py','local-install/INSTALL.md','local-install/n8n/docker-compose.yml']
+             'local-install/restore.py','local-install/lifecycle.py','local-install/setup.py','local-install/INSTALL.md','local-install/n8n/docker-compose.yml']
     files += [name for name in subprocess.check_output(
         ['git','ls-files','local-install/n8n/anonymizer','local-install/n8n-postgres'],text=True).splitlines()
               if '/tests/' not in name]

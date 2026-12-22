@@ -61,3 +61,48 @@ Nach Versions- und Digest-Prüfung sowie expliziter Bestätigung stoppt der Inst
 Bei Abbruch die Wartungssperre beibehalten. Vor abgeschlossenem Backup wurde die Anwendung noch nicht ersetzt. Nach Behebung des Sicherungsfehlers zuerst bestehende Datendienste, danach bisherige Schreibdienste starten. Für den geprüften Wiederherstellungspunkt --rollback verwenden. Er verlangt dieselbe Host-/Daemon- und Speicheridentität. Vor dem Restore sichert der Installer den verdrängten Zustand und legt bestehende Dateien separat ab. Bei unterbrochenem Restore Dienste gestoppt lassen, beide Sicherungen und das Log prüfen. Verschlüsselte Backups mit gesonderten Zugriffs- und Aufbewahrungsregeln verwalten.
 
 Auf raptor2 mit synthetischen Daten Migration, Upgrade, absichtlich unterbrochenen App-Start und Rollback durchspielen. Vorher und nachher System-Login, Ticket und Upload, beide PostgreSQL-Kataloge, Redis, n8n-Workflow und Credential-Entschlüsselung sowie Netzwerk- und Volume-Identitäten vergleichen. Erst danach den Verkehr freigeben.
+
+## Logischen Produktionsdatensatz in eine abgeschottete Testinstallation importieren
+
+Im entpackten, verifizierten Release-Paket auf einer **leeren, dedizierten Linux-amd64-Docker-Instanz** als root ausführen. Docker Engine muss interne Bridge-Netze mit Gateway-Modus `isolated` unterstützen. Python ab 3.11 und aktuelles Docker Compose sind erforderlich. Die Eingaben müssen aus einem vertrauenswürdigen, gemeinsam konsistenten Export stammen: PostgreSQL-Custom-Dumps mit passenden pg_dumpall-Rollenskripten, SQLite als abgeschlossener Snapshot ohne ausstehendes WAL, normale Dateien/Verzeichnisse in den tar-Archiven. DB-Dumps und Rollenskripte sind privilegierte SQL-Eingaben. Platz für Quelldaten, extrahierte Dateien, Datenbanken, Indizes und WAL vorsehen.
+
+```bash
+./install.sh --restore --data-dir /mnt/geschuetzter-export
+```
+
+Der Import liest die Verzeichnisse libredesk, pg-n8n und n8n im vereinbarten Layout. Das Quellverzeichnis schreibgeschützt bereitstellen. Im Paket entsteht restore-state mit privater Konfiguration. Die ursprüngliche TOML bleibt dort als Referenz. Die aktive TOML nutzt die lokale DB und Redis sowie den ursprünglichen Anwendungsschlüssel. Importierte Login-Rollen erhalten neue lokale Passwörter (state/local-logins.json). n8n verwendet den Schlüssel aus seiner config; eine nichtleere separate Schlüsseldatei muss übereinstimmen. Schlüssel, Konfigurationen, das Paketverzeichnis und Exporte entsprechend schützen.
+
+Für **Offline-Betrieb** auf einem vertrauenswürdigen Rechner das Release, den Registry-Digest, die Image-Attestation und den vollständigen Quellcommit prüfen. Image-ID aus den verifizierten Build-Metadaten gegen das per Digest gezogene Image prüfen. Diese ID unabhängig authentisch zur Zielinstanz übertragen. Das App-Image, die in beiden Paket-Compose-Dateien referenzierten PostgreSQL-, pgvector-, Redis- und n8n-Images sowie das vorab aus dem mitgelieferten Dockerfile gebaute Anonymizer-Image unter pixeldesk-restore-anonymizer:local bereitstellen. Beim pgvector-Image muss die vollständige Digest-Referenz lokal auflösbar sein. Dann:
+
+```bash
+./install.sh --restore --data-dir /mnt/geschuetzter-export --offline-image-id "$VERIFIZIERTE_IMAGE_ID"
+```
+
+Dieser Modus arbeitet ausschließlich mit lokalen Images. Die Vorabprüfung der Provenance ist Teil des Offline-Transfers. Zusätzliche Absicherung auf raptor2: während des Imports die externe Netzverbindung der Test-VM trennen. Im Online-Modus werden Images und Anonymizer-Abhängigkeiten vor dem Start der importierten Dienste bereitgestellt.
+
+Die Testkopie deaktiviert bestehende Inboxen, Webhooks und Automationsregeln. In SQLite werden Workflow-Aktivierungen, registrierte Webhooks und wartende Ausführungen stillgelegt. Community-Nodes bleiben auf dem Datenträger. n8n und Anonymizer erhalten ausschließlich Container-Loopback, die Anwendung und ihre DB-Dienste ein internes Netz. Netzwerke und Workflow-Aktivierung bis zum Ende der Testabnahme so belassen.
+
+**Abbruch und Wiederanlauf:** Ein vollständig geprüfter Lauf hinterlässt restore-state/COMPLETE. Fehlt diese Datei, ist die Testinstanz nicht abgenommen. Bei behandelbaren Importfehlern stoppt das Skript das Compose-Projekt und erhält dessen Daten. Nach Hostausfall vor Diagnose sicherstellen, dass die Testinstanz weiterhin abgeschottet ist. Keine Dumps in teilweise befüllte Datenbanken erneut einspielen. Den fehlerhaften Zielstand für die Diagnose belassen und nach Korrektur des Exports oder der Voraussetzungen den gleichen Aufruf auf einem neuen leeren Testdaemon mit frischem Paketverzeichnis wiederholen. Auf raptor2 anschließend ein bekanntes synthetisches Ticket mit Upload prüfen, beide Rollensätze und Schema-Versionen vergleichen sowie n8n-Anmeldedaten anhand eines freigegebenen Offline-Testfalls auf Entschlüsselbarkeit prüfen.
+
+Beim Restore zeigt die Konsole den Dienst und den aktuellen Arbeitsschritt. Für den pg-n8n-Import werden Client-Lesbarkeit des Custom-Archivs, PostgreSQL-Hauptversion 16 und Verfügbarkeit von vector und pgcrypto geprüft. Der Import braucht im DB-Container vorübergehend zusätzlichen freien Platz in Größe des komprimierten Dumps. Ein Fehler im transaktionalen pg_restore kann sämtliche zuvor in dieser Transaktion erzeugten Tabellen zurückrollen. Für den Abnahmebericht nur die ausgegebene Phase, Kategorie, Versionsnummern und den Exitcode erfassen. Bei unbekannter Kategorie bleibt die Detailursache offen.
+
+Kann der Docker-containerd-Store die unabhängig bestätigte Image-ID nicht als Referenz auflösen, zusätzlich `--offline-image-ref <lokaler-tag>` angeben. Bei abweichender Inspect-ID prüft der Installer die SHA-256-Summe der exportierten Linux-amd64-Imagekonfiguration gegen `--offline-image-id`. Dies benötigt Docker mit `image save --platform` und temporären Speicher für das Image. Alle Dienstimages werden vor der ersten Kopie von Importdaten geprüft.
+
+### PostgreSQL 16: Herkunft des Grantors beim Rollenimport
+
+Der Initialbenutzer des Quellclusters ist die Rolle mit OID 10. Das Compose-Beispiel verwendet standardmäßig n8n als POSTGRES_USER. Der tatsächlich initialisierte Datenbestand kann einen anderen Bootstrap-Benutzer haben. Ein Rollenexport ohne OIDs belegt diese Herkunft für sich allein nicht. PostgreSQL 16 verlangt beim Wiederherstellen expliziter Grantors deren ADMIN-Option auf der gewährten Rolle, mit einer Ausnahme für den tatsächlichen Bootstrap-Benutzer.
+
+Für betroffene Exporte beim autorisierten Exportieren den Namen aus dem **selben pg-n8n-Quellcluster** feststellen. Den Nachweis zusammen mit der exakten roles.sql im geschützten Export transportieren. Im Exportverzeichnis mit explizit gewählter libpq-Quellverbindung:
+
+```bash
+set -euo pipefail
+umask 077
+hash=$(sha256sum pg-n8n/roles.sql)
+psql -XAt -v ON_ERROR_STOP=1 -v hash="${hash%% *}" > pg-n8n/bootstrap-role.json <<'SQL'
+SELECT json_build_object('oid', oid::int, 'rolname', rolname, 'roles_sha256', :'hash')
+FROM pg_catalog.pg_roles WHERE oid=10 AND rolsuper;
+SQL
+test -s pg-n8n/bootstrap-role.json
+```
+
+Der Restore prüft den Dateihash und den lokalen Sitzungsbenutzer gegen die Bootstrap-OID. Nur im abschließenden Mitgliedschaftsabschnitt eines kanonischen pg_dumpall-Rollenexports ersetzt er den nachgewiesenen ursprünglichen Bootstrap-Grantor durch pixeldesk_restore_admin. Rollen, Empfänger, Optionswerte, Reihenfolge und delegierte Grantors bleiben erhalten. Der transaktionale Import schreibt die Zuordnung mit Anzahl und Quellhash in state/bootstrap-grantor.json. Ohne Nachweis gilt der unveränderte Import. Bei einem Altexport die Herkunft über den zuständigen Exportbetreiber bestätigen lassen; den Namen nicht aus einer Fehlermeldung ableiten.
