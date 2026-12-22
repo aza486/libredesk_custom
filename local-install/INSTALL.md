@@ -87,3 +87,22 @@ Die Testkopie deaktiviert bestehende Inboxen, Webhooks und Automationsregeln. In
 Beim Restore zeigt die Konsole den Dienst und den aktuellen Arbeitsschritt. Für den pg-n8n-Import werden Client-Lesbarkeit des Custom-Archivs, PostgreSQL-Hauptversion 16 und Verfügbarkeit von vector und pgcrypto geprüft. Der Import braucht im DB-Container vorübergehend zusätzlichen freien Platz in Größe des komprimierten Dumps. Ein Fehler im transaktionalen pg_restore kann sämtliche zuvor in dieser Transaktion erzeugten Tabellen zurückrollen. Für den Abnahmebericht nur die ausgegebene Phase, Kategorie, Versionsnummern und den Exitcode erfassen. Bei unbekannter Kategorie bleibt die Detailursache offen.
 
 Kann der Docker-containerd-Store die unabhängig bestätigte Image-ID nicht als Referenz auflösen, zusätzlich `--offline-image-ref <lokaler-tag>` angeben. Bei abweichender Inspect-ID prüft der Installer die SHA-256-Summe der exportierten Linux-amd64-Imagekonfiguration gegen `--offline-image-id`. Dies benötigt Docker mit `image save --platform` und temporären Speicher für das Image. Alle Dienstimages werden vor der ersten Kopie von Importdaten geprüft.
+
+### PostgreSQL 16: Herkunft des Grantors beim Rollenimport
+
+Der Initialbenutzer des Quellclusters ist die Rolle mit OID 10. Das Compose-Beispiel verwendet standardmäßig n8n als POSTGRES_USER. Der tatsächlich initialisierte Datenbestand kann einen anderen Bootstrap-Benutzer haben. Ein Rollenexport ohne OIDs belegt diese Herkunft für sich allein nicht. PostgreSQL 16 verlangt beim Wiederherstellen expliziter Grantors deren ADMIN-Option auf der gewährten Rolle, mit einer Ausnahme für den tatsächlichen Bootstrap-Benutzer.
+
+Für betroffene Exporte beim autorisierten Exportieren den Namen aus dem **selben pg-n8n-Quellcluster** feststellen. Den Nachweis zusammen mit der exakten roles.sql im geschützten Export transportieren. Im Exportverzeichnis mit explizit gewählter libpq-Quellverbindung:
+
+```bash
+set -euo pipefail
+umask 077
+hash=$(sha256sum pg-n8n/roles.sql)
+psql -XAt -v ON_ERROR_STOP=1 -v hash="${hash%% *}" > pg-n8n/bootstrap-role.json <<'SQL'
+SELECT json_build_object('oid', oid::int, 'rolname', rolname, 'roles_sha256', :'hash')
+FROM pg_catalog.pg_roles WHERE oid=10 AND rolsuper;
+SQL
+test -s pg-n8n/bootstrap-role.json
+```
+
+Der Restore prüft den Dateihash und den lokalen Sitzungsbenutzer gegen die Bootstrap-OID. Nur im abschließenden Mitgliedschaftsabschnitt eines kanonischen pg_dumpall-Rollenexports ersetzt er den nachgewiesenen ursprünglichen Bootstrap-Grantor durch pixeldesk_restore_admin. Rollen, Empfänger, Optionswerte, Reihenfolge und delegierte Grantors bleiben erhalten. Der transaktionale Import schreibt die Zuordnung mit Anzahl und Quellhash in state/bootstrap-grantor.json. Ohne Nachweis gilt der unveränderte Import. Bei einem Altexport die Herkunft über den zuständigen Exportbetreiber bestätigen lassen; den Namen nicht aus einer Fehlermeldung ableiten.

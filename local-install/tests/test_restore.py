@@ -117,3 +117,22 @@ class RestoreDiagnostics(unittest.TestCase):
                     restore.import_database(execute,'pg-n8n','n8n','pg-n8n',Path(tmp),['psql'])
                 self.assertEqual(calls[-1][0],'rm')
                 self.assertEqual(any('--exit-on-error' in call for call in calls),failing=='dump')
+
+
+class BootstrapGrantor(unittest.TestCase):
+    def test_scoped_rewrite_and_evidence(self):
+        import hashlib
+        prefix=b"COMMENT ON ROLE n8n IS 'GRANTED BY n8n';\n--\n-- Role memberships\n--\n"
+        record=b'GRANT "n8n" TO n8n WITH ADMIN OPTION, INHERIT FALSE, SET TRUE GRANTED BY "n8n";\n'
+        delegated=b'GRANT "n8n" TO reader GRANTED BY delegate;\n'
+        original=prefix+record+delegated
+        proof=dict(oid=10,rolname='n8n',roles_sha256=hashlib.sha256(original).hexdigest())
+        mapped,count=restore.map_bootstrap(original,proof)
+        self.assertEqual(count,1)
+        self.assertEqual(mapped,prefix+record.replace(b'BY "n8n"',b'BY pixeldesk_restore_admin')+delegated)
+        for bad in (dict(oid=42),dict(roles_sha256='0'*64)):
+            with self.assertRaises(ValueError):
+                restore.map_bootstrap(original,proof|bad)
+        malformed=original+b'GRANT malformed;\n'
+        with self.assertRaises(ValueError):
+            restore.map_bootstrap(malformed,proof|dict(roles_sha256=hashlib.sha256(malformed).hexdigest()))

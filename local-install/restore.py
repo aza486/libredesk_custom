@@ -157,6 +157,42 @@ def wait(fn):
     raise ValueError('Service readiness timeout')
 
 
+# pg_dumpall --roles-only emits one membership per statement in this final section.
+# Match the entire record so quoted names, members and WITH options remain verbatim.
+IDENT = rb'(?:"(?:[^"\r\n]|"")*"|[a-z_][a-z0-9_$]*)'
+OPTION = rb'(?:ADMIN (?:OPTION|TRUE|FALSE)|INHERIT (?:TRUE|FALSE)|SET (?:TRUE|FALSE))'
+MEMBERSHIP = re.compile(rb'GRANT '+IDENT+rb' TO '+IDENT+rb'(?: WITH '+OPTION+rb'(?:, '+OPTION+
+                        rb')*)? GRANTED BY (?P<grantor>'+IDENT+rb');')
+
+
+def map_bootstrap(sql, evidence):
+    check(evidence['oid']==10 and evidence['roles_sha256']==hashlib.sha256(sql).hexdigest(),
+          'Source bootstrap evidence mismatch')
+    source=evidence['rolname'].encode('utf-8')
+    check(0<len(source)<=63 and not any(c in source for c in (b'\x00',b'\r',b'\n')),
+          'Invalid source bootstrap identifier')
+    marker=b'--\n-- Role memberships\n--\n'
+    check(sql.count(marker)==1,'Unknown role export layout')
+    prefix,section=sql.split(marker)
+    changed=0
+    lines=[]
+    for line in section.splitlines(keepends=True):
+        record=line.removesuffix(b'\n')
+        if record.startswith(b'GRANT '):
+            match=MEMBERSHIP.fullmatch(record)
+            check(match is not None,'Unsupported role membership syntax')
+            token=match['grantor']
+            name=token[1:-1].replace(b'""',b'"') if token.startswith(b'"') else token
+            if name==source and name!=ADMIN.encode():
+                line=line[:match.start('grantor')]+ADMIN.encode()+line[match.end('grantor'):]
+                changed+=1
+        else:
+            check(not record or record in (b'--',b'-- PostgreSQL database cluster dump complete')
+                  or re.fullmatch(rb'\\unrestrict [A-Za-z0-9]+',record),'Unexpected membership section content')
+        lines.append(line)
+    return prefix+marker+b''.join(lines),changed
+
+
 def import_database(exec_cmd, svc, dbname, folder, data, sql):
     with stage(f'{folder}: stage seekable archive'):
         archive=exec_cmd(svc,'mktemp','/tmp/pixeldesk-restore.XXXXXXXX').decode().strip()
@@ -181,8 +217,22 @@ def import_database(exec_cmd, svc, dbname, folder, data, sql):
                     if available.strip()!=b'1':
                         raise RestoreFailure(f'pg-n8n: required extension unavailable: {ext}')
         with stage(f'{folder}: roles import'):
-            with (data/folder/'roles.sql').open('rb') as f:
-                exec_cmd(svc,*sql,'--single-transaction','-f','-',stdin=f)
+            roles=data/folder/'roles.sql'
+            proof=data/folder/'bootstrap-role.json'
+            if svc=='pg-n8n' and (proof.exists() or proof.is_symlink()):
+                check(proof.is_file() and proof.resolve()==proof,'Unsafe bootstrap evidence path')
+                evidence=json.loads(proof.read_bytes())
+                actual=exec_cmd(svc,*sql,'-c',"SELECT rolname FROM pg_roles WHERE oid=10 AND rolsuper AND rolname=current_user")
+                check(actual.strip()==ADMIN.encode(),'Unexpected target bootstrap role')
+                mapped,count=map_bootstrap(roles.read_bytes(),evidence)
+                exec_cmd(svc,*sql,'--single-transaction','-f','-',data=mapped)
+                Path('state/bootstrap-grantor.json').write_text(json.dumps(dict(
+                    source_oid=10,source=evidence['rolname'],target=ADMIN,roles_sha256=evidence['roles_sha256'],
+                    mapped_memberships=count)))
+                print(f'pg-n8n: mapped {count} bootstrap grantor records',flush=True)
+            else:
+                with roles.open('rb') as f:
+                    exec_cmd(svc,*sql,'--single-transaction','-f','-',stdin=f)
         with stage(f'{folder}: database import (one transaction)'):
             exec_cmd(svc,'pg_restore','--exit-on-error','--single-transaction','-U',ADMIN,'-d',dbname,archive)
     finally:
