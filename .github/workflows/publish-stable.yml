@@ -1,0 +1,59 @@
+name: Publish stable
+run-name: Stable ${{ inputs.version }} · ${{ inputs.commit }} · run ${{ inputs.candidate }} · ${{ inputs.digest }}
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Approved release version
+        required: true
+      commit:
+        description: Approved full candidate commit
+        required: true
+      candidate:
+        description: Approved candidate workflow run ID
+        required: true
+      digest:
+        description: Approved GHCR manifest digest
+        required: true
+permissions: {}
+concurrency:
+  group: pixeldesk-stable-publication
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'aza486/libredesk_custom' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'aza486' && github.triggering_actor == 'aza486'
+    environment: stable-release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+      actions: read
+      attestations: read
+    env:
+      VERSION: ${{ inputs.version }}
+      COMMIT: ${{ inputs.commit }}
+      CANDIDATE: ${{ inputs.candidate }}
+      DIGEST: ${{ inputs.digest }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify and assemble approved candidate
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          python3 .github/scripts/finalize_release.py
+      - name: Create tag and draft, promote exact manifest and publish
+        run: |
+          set -euo pipefail
+          image=ghcr.io/aza486/pixeldesk
+          # Ref creation fails atomically on collision.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$VERSION" -f "sha=$COMMIT" >/dev/null
+          gh release create "$VERSION" --verify-tag --draft --title "PixelDesk $VERSION" --notes-file dist-release/release-notes.md dist-release/*
+          # Recheck the stable package tag immediately before mutation.
+          PYTHONPATH=.github/scripts python3 -c 'import os; from candidate_preflight import verify_registry_tags; verify_registry_tags(os.environ["VERSION"])'
+          docker buildx imagetools create --prefer-index=false --tag "$image:${VERSION#v}" "$image@$DIGEST"
+          actual=$(docker buildx imagetools inspect "$image:${VERSION#v}" | awk '$1 == "Digest:" { print $2 }')
+          test "$actual" = "$DIGEST"
+          gh release edit "$VERSION" --draft=false
