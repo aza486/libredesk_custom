@@ -22,6 +22,13 @@ def admit(env, raw, read=api):
     root = f'repos/{REPO}'
     target = version(raw, 'stable')
     tag = f"{target[1:]}-candidate-{sha[:12]}-{env['GITHUB_RUN_ID']}-{env['GITHUB_RUN_ATTEMPT']}"
+    verify_checks(root, sha, read)
+    verify_collisions(root, target, [tag], read)
+    branch, = read(f'{root}/branches/main')
+    require(branch['protected'] is True and branch['commit']['sha'] == sha)
+
+
+def verify_checks(root, sha, read=api):
     for workflow, required in [('go.yml', REQUIRED_CHECKS[:4]), ('frontend-ci.yml', REQUIRED_CHECKS[4:6]),
                                ('security.yml', REQUIRED_CHECKS[6:])]:
         path = f'{root}/actions/workflows/{workflow}/runs?branch=main&event=push&head_sha={sha}'
@@ -34,15 +41,19 @@ def admit(env, raw, read=api):
             matches = [j for j in jobs if j['name'] == name]
             require(len(matches) == 1 and matches[0]['head_sha'] == sha and matches[0]['conclusion'] == 'success')
             print(f"{name}: {matches[0]['html_url']}")
+
+
+def verify_collisions(root, target, extra_tags=(), read=api):
     refs = read(f'{root}/git/matching-refs/tags/{target}')
     require(all(r['ref'] != f'refs/tags/{target}' for page in refs for r in page))
     require(all(r['tag_name'] != target for page in read(f'{root}/releases') for r in page))
-    versions = read('users/aza486/packages/container/pixeldesk/versions')
-    require(all(not {target, target[1:], tag}.intersection(v['metadata']['container']['tags'])
-                for page in versions for v in page))
-    branch, = read(f'{root}/branches/main')
-    require(branch['protected'] is True and branch['commit']['sha'] == sha)
+    verify_registry_tags(target, extra_tags, read)
 
+
+def verify_registry_tags(target, extra_tags=(), read=api):
+    versions = read('users/aza486/packages/container/pixeldesk/versions')
+    require(all(not {target, target[1:], *extra_tags}.intersection(v['metadata']['container']['tags'])
+                for page in versions for v in page))
 
 if __name__ == '__main__':
     admit(os.environ, Path('RELEASE_VERSION').read_text())
