@@ -55,3 +55,65 @@ class Restore(unittest.TestCase):
                 else:
                     with self.assertRaises(ValueError):
                         restore.unpack(root/'input',root/'out','uploads')
+
+
+class RestoreDiagnostics(unittest.TestCase):
+    def test_report_contains_only_stage_and_category(self):
+        import subprocess
+        marker=b'SYNTHETIC_PRIVATE'
+        failure=subprocess.CalledProcessError(1,[marker],stderr=b'pg_restore: error: could not execute query: ERROR:  role "SYNTHETIC_PRIVATE" does not exist\nDETAIL: SYNTHETIC_PRIVATE')
+        with self.assertRaises(restore.RestoreFailure) as caught:
+            with restore.stage('pg-n8n: database import'):
+                raise failure
+        self.assertEqual(str(caught.exception),'pg-n8n: database import: role does not exist (exit 1)')
+        self.assertEqual(restore.diagnostic(b'DETAIL: SYNTHETIC_PRIVATE'), 'unclassified client/server failure')
+
+    def test_containerd_config_digest(self):
+        import hashlib
+        import json
+        from unittest.mock import patch
+        blob=b'{"architecture":"amd64"}'
+        def save(*args):
+            with tarfile.open(args[-2],'w') as archive:
+                for name,data in [('manifest.json',json.dumps([{'Config':'config.json'}]).encode()),('config.json',blob)]:
+                    item=tarfile.TarInfo(name)
+                    item.size=len(data)
+                    archive.addfile(item,io.BytesIO(data))
+        with patch.object(restore,'command',side_effect=save):
+            restore.verify_config_id('immutable-local-id','sha256:'+hashlib.sha256(blob).hexdigest())
+            with self.assertRaises(ValueError):
+                restore.verify_config_id('immutable-local-id','sha256:'+'0'*64)
+
+    def test_restore_order(self):
+        import inspect
+        source=inspect.getsource(restore.main)
+        self.assertLess(source.index("stage('Image preflight: anonymizer')"),source.index('shutil.copyfile'))
+        helper=inspect.getsource(restore.import_database)
+        self.assertLess(helper.index('roles import'),helper.index('database import (one transaction)'))
+        self.assertLess(source.index('            import_database('),source.index('imported extensions and Learning'))
+        self.assertIn("'pg_restore','--exit-on-error','--single-transaction'",helper)
+
+    def test_import_failure_stages_and_cleanup(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            directory=Path(tmp)/'pg-n8n'
+            directory.mkdir()
+            for filename in ('roles.sql','database.dump'):
+                (directory/filename).touch()
+            for failing,expected in [('roles','roles import'),('dump','database import')]:
+                calls=[]
+                def execute(svc,*argv,**kwargs):
+                    calls.append(argv)
+                    if argv[0]=='mktemp':
+                        return b'/tmp/pixeldesk-restore.ABCDEFGH'
+                    if 'server_version_num' in argv[-1]:
+                        return b'16'
+                    if 'pg_available_extensions' in argv[-1]:
+                        return b'1'
+                    if (failing=='roles' and argv[0]=='psql' and '-f' in argv) or (failing=='dump' and '--exit-on-error' in argv):
+                        raise subprocess.CalledProcessError(1,'PRIVATE',stderr=b'PRIVATE')
+                    return b''
+                with self.assertRaisesRegex(restore.RestoreFailure,expected):
+                    restore.import_database(execute,'pg-n8n','n8n','pg-n8n',Path(tmp),['psql'])
+                self.assertEqual(calls[-1][0],'rm')
+                self.assertEqual(any('--exit-on-error' in call for call in calls),failing=='dump')
