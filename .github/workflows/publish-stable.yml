@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.repository == 'aza486/libredesk_custom' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'aza486' && github.triggering_actor == 'aza486'
+    if: github.repository == 'aza486/pixeldesk' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'aza486' && github.triggering_actor == 'aza486'
     environment: stable-release
     runs-on: ubuntu-24.04
     permissions:

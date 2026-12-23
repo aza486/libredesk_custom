@@ -3,7 +3,7 @@
 > An independently maintained project based on LibreDesk, extended for customer support and AI-assisted email workflows.
 
 Maintainer: **Daniel Podjapolski / aza486**. Current repository:
-[aza486/libredesk_custom](https://github.com/aza486/libredesk_custom).
+[aza486/pixeldesk](https://github.com/aza486/pixeldesk).
 
 PixelDesk is my independently maintained adaptation of [LibreDesk](https://github.com/abhinavxd/libredesk), an open-source, self-hosted customer support platform.
 

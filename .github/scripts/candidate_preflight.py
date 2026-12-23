@@ -6,7 +6,7 @@ import subprocess
 
 from release_preview import REQUIRED_CHECKS, require, version
 
-REPO = 'aza486/libredesk_custom'
+REPO = 'aza486/pixeldesk'
 
 
 def api(path):

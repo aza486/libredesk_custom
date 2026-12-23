@@ -91,6 +91,8 @@ class ReleasePreview(unittest.TestCase):
         manifest = json.loads((out / 'release-manifest.json').read_text())
         self.assertTrue(set(release.PUBLIC_ASSETS) <= {p.name for p in out.iterdir()})
         self.assertEqual(manifest['candidate_tag'], '2.9.0-candidate-aaaaaaaaaaaa-12-1')
+        self.assertEqual(manifest['attestation'], 'https://github.com/aza486/pixeldesk/attestations/23')
+        self.assertEqual(manifest['evidence'], 'https://github.com/aza486/pixeldesk/actions/runs/12/artifacts/45')
         self.assertFalse(manifest['publishable'])
         subprocess.run(['sha256sum', '-c', 'SHA256SUMS'], cwd=out, check=True)
 
@@ -161,7 +163,7 @@ class CandidateAdmission(unittest.TestCase):
     def test_api_contract(self):
         from candidate_preflight import admit
         sha = 'a'*40
-        env = dict(GITHUB_REPOSITORY='aza486/libredesk_custom', GITHUB_REF='refs/heads/main',
+        env = dict(GITHUB_REPOSITORY='aza486/pixeldesk', GITHUB_REF='refs/heads/main',
                    GITHUB_EVENT_NAME='workflow_dispatch', GITHUB_REF_PROTECTED='true',
                    GITHUB_SHA=sha, GITHUB_RUN_ID='12', GITHUB_RUN_ATTEMPT='1')
         def read(path):
@@ -184,3 +186,7 @@ class CandidateAdmission(unittest.TestCase):
                 admit(env, 'v2.9.0', lambda path: response if path.endswith(suffix) else read(path))
         with self.assertRaises(ValueError):
             admit(env | dict(GITHUB_REF='refs/heads/feature'), 'v2.9.0', read)
+        # Historical attestations remain valid for their release, but the old
+        # repository identity must never admit a new publication candidate.
+        with self.assertRaises(ValueError):
+            admit(env | dict(GITHUB_REPOSITORY='aza486/libredesk_custom'), 'v2.9.0', read)

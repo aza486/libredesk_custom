@@ -43,7 +43,7 @@ jobs:
         env:
           MODE: ${{ inputs.mode }}
         run: |
-          test "$GITHUB_REPOSITORY" = aza486/libredesk_custom
+          test "$GITHUB_REPOSITORY" = aza486/pixeldesk
           test "$GITHUB_REF" = refs/heads/main
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             test "$GITHUB_REF_PROTECTED" = true
@@ -415,7 +415,7 @@ jobs:
           GHCR_TOKEN: ${{ github.token }}
         run: |
           [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
-          test "$GITHUB_REPOSITORY" = aza486/libredesk_custom
+          test "$GITHUB_REPOSITORY" = aza486/pixeldesk
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
       - name: Sign SLSA build provenance
@@ -435,8 +435,8 @@ jobs:
         run: |
           test -s "$BUNDLE"
           gh attestation verify "oci://ghcr.io/aza486/pixeldesk@$DIGEST" \
-            --bundle "$BUNDLE" --repo aza486/libredesk_custom \
-            --signer-workflow aza486/libredesk_custom/.github/workflows/release.yml \
+            --bundle "$BUNDLE" --repo aza486/pixeldesk \
+            --signer-workflow aza486/pixeldesk/.github/workflows/release.yml \
             --source-digest "$GITHUB_SHA" --predicate-type https://slsa.dev/provenance/v1
 
       - name: Provenance summary
@@ -455,7 +455,7 @@ jobs:
             if [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
               echo "- Registry digest: $DIGEST"
               echo '~~~bash'
-              echo "gh attestation verify oci://ghcr.io/aza486/pixeldesk@$DIGEST --repo aza486/libredesk_custom --signer-workflow aza486/libredesk_custom/.github/workflows/release.yml --source-digest $GITHUB_SHA --predicate-type https://slsa.dev/provenance/v1"
+              echo "gh attestation verify oci://ghcr.io/aza486/pixeldesk@$DIGEST --repo aza486/pixeldesk --signer-workflow aza486/pixeldesk/.github/workflows/release.yml --source-digest $GITHUB_SHA --predicate-type https://slsa.dev/provenance/v1"
               echo '~~~'
             fi
           } >> "$GITHUB_STEP_SUMMARY"

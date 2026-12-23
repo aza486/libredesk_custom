@@ -72,7 +72,7 @@ def main():
     validate(e, run, m, json.loads((out/'build-metadata.json').read_text()))
     sums=''.join(f"{hashlib.sha256((out/n).read_bytes()).hexdigest()}  {n}\n" for n in FILES)
     require((out/'SHA256SUMS').read_text()==sums and (out/'registry-digest.txt').read_text()==digest+'\n')
-    require(re.fullmatch(r'https://github\.com/aza486/libredesk_custom/attestations/[1-9][0-9]*',m['attestation'])
+    require(re.fullmatch(r'https://github\.com/aza486/pixeldesk/attestations/[1-9][0-9]*',m['attestation'])
             and (out/'provenance-url.txt').read_text()==m['attestation']+'\n')
     verify_checks(root, sha)
     verify_collisions(root,target)

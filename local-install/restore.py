@@ -334,8 +334,8 @@ def main():
         check(re.fullmatch('sha256:[0-9a-f]{64}',args.offline_image_id),'Invalid verified local image ID')
         image=args.offline_image_ref or args.offline_image_id
     else:
-        command('gh','attestation','verify','oci://'+image,'--repo','aza486/libredesk_custom','--source-digest',commit,
-                '--source-ref','refs/heads/main','--signer-workflow','aza486/libredesk_custom/.github/workflows/release.yml',
+        command('gh','attestation','verify','oci://'+image,'--repo','aza486/pixeldesk','--source-digest',commit,
+                '--source-ref','refs/heads/main','--signer-workflow','aza486/pixeldesk/.github/workflows/release.yml',
                 '--predicate-type','https://slsa.dev/provenance/v1')
         command(*DOCKER,'pull',image)
     info=json.loads(command(*DOCKER,'image','inspect',image))[0]
