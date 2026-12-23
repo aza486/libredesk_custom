@@ -99,7 +99,7 @@ def preview(raw, directory, output, env):
     require(git('rev-parse', 'HEAD') == sha)
     base = comparison(sha)
     count = int(git('rev-list', '--count', f'{base}..{sha}'))
-    repo = 'https://github.com/aza486/libredesk_custom'
+    repo = 'https://github.com/aza486/pixeldesk'
     evidence = f"{repo}/actions/runs/{env['GITHUB_RUN_ID']}/artifacts/{env['ARTIFACT_ID']}"
     proof = f"{repo}/attestations/{env['ATTESTATION_ID']}"
     notes = (f'{count} commits since reachable stable tag {base}. '

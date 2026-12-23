@@ -24,7 +24,7 @@ digest=$(cat registry-digest.txt)
 image="ghcr.io/aza486/pixeldesk@$digest"
 commit=$(cat release-commit.txt)
 [[ $commit =~ ^[0-9a-f]{40}$ ]] || die 'Invalid release commit'
-gh attestation verify "oci://$image" --repo aza486/libredesk_custom --signer-workflow aza486/libredesk_custom/.github/workflows/release.yml --source-digest "$commit" --source-ref refs/heads/main --predicate-type https://slsa.dev/provenance/v1 >/dev/null
+gh attestation verify "oci://$image" --repo aza486/pixeldesk --signer-workflow aza486/pixeldesk/.github/workflows/release.yml --source-digest "$commit" --source-ref refs/heads/main --predicate-type https://slsa.dev/provenance/v1 >/dev/null
 if [[ ! -e state ]]; then
   [[ ! -e uploads && ! -e config.toml && ! -L config.toml ]] || die 'Existing files require manual restore'
   for kind in container volume network; do

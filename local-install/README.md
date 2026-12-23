@@ -36,7 +36,7 @@ Produktionsvolumes, Workflows, Schlüssel oder Zugangsdaten übernehmen.
 
 ```sh
 # Auf dem neuen Server: URL und freigegebenen Commit bewusst einsetzen.
-git clone https://github.com/aza486/libredesk_custom.git /opt/libredesk-custom
+git clone https://github.com/aza486/pixeldesk.git /opt/libredesk-custom
 cd /opt/libredesk-custom
 git checkout <FREIGEGEBENER_COMMIT>
 cp config.sample.toml config.toml

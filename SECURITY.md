@@ -1,6 +1,6 @@
 # PixelDesk security reporting
 
-Maintainer: Daniel Podjapolski / aza486, https://github.com/aza486/libredesk_custom.
+Maintainer: Daniel Podjapolski / aza486, https://github.com/aza486/pixeldesk.
 Private Vulnerability Reporting has not yet been activated and tested by the
 maintainer. Once enabled, use this repository's Security → Report a vulnerability
 link. Do not send credentials, customer records or exploit details in public issues.

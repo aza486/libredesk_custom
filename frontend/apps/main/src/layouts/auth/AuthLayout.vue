@@ -7,7 +7,7 @@
     </main>
     <div class="flex justify-center mb-6">
       <a
-        href="https://github.com/aza486/libredesk_custom"
+        href="https://github.com/aza486/pixeldesk"
         class="text-xs text-center text-muted-foreground"
         target="_blank"
         rel="noopener noreferrer"

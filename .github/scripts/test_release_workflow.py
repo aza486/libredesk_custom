@@ -164,8 +164,8 @@ class ProvenanceContracts(unittest.TestCase):
                          'subject-digest: ${{ needs.publishing.outputs.digest }}',
                          'push-to-registry: true', 'create-storage-record: false',
                          'steps.sign.outputs.bundle-path', '--bundle "$BUNDLE"',
-                         '--repo aza486/libredesk_custom',
-                         '--signer-workflow aza486/libredesk_custom/.github/workflows/release.yml',
+                         '--repo aza486/pixeldesk',
+                         '--signer-workflow aza486/pixeldesk/.github/workflows/release.yml',
                          '--source-digest "$GITHUB_SHA"', '--predicate-type https://slsa.dev/provenance/v1'):
             self.assertIn(required, job)
         verify = job.split('id: verify')[1].split('      - name:')[0]

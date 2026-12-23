@@ -35,7 +35,7 @@
         class="flex items-center justify-center pb-1.5"
       >
         <a
-          href="https://github.com/aza486/libredesk_custom"
+          href="https://github.com/aza486/pixeldesk"
           target="_blank"
           rel="noopener noreferrer"
           class="text-[10px] text-muted-foreground/70 hover:text-muted-foreground transition-colors no-underline"

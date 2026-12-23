@@ -215,8 +215,8 @@ def main():
         current=docker('exec',APP,'./libredesk','--version')
         previous=re.search(r'(?<![\w.])v?(\d+)\.(\d+)\.(\d+)',current)
         require(previous and tuple(map(int,previous.groups()))<=tuple(map(int,version[1:].split('.'))),'Unsupported downgrade')
-        run('gh','attestation','verify','oci://'+target,'--repo','aza486/libredesk_custom','--source-digest',commit,
-            '--source-ref','refs/heads/main','--signer-workflow','aza486/libredesk_custom/.github/workflows/release.yml',
+        run('gh','attestation','verify','oci://'+target,'--repo','aza486/pixeldesk','--source-digest',commit,
+            '--source-ref','refs/heads/main','--signer-workflow','aza486/pixeldesk/.github/workflows/release.yml',
             '--predicate-type','https://slsa.dev/provenance/v1')
         print('Current:',current,app['image'],docker('image','inspect','--format','{{json .RepoDigests}}',app['image']))
         print('Target:',version,target)

@@ -6,6 +6,22 @@ Die Release-Dateien aus dem offiziellen GitHub-Release beziehen. Im Downloadverz
 
 Unter localhost:9000 anmelden und den n8n-Owner über Loopback an Port 5678 einrichten. Private Workflow-Definitionen separat prüfen und ohne historische Zugangsdaten importieren. Neue eingeschränkte Principals aus state/roles.env entsprechend ihren Rollen zuordnen. SMTP, Learning-Clients, Webhooks und externe Provider erst nach vollständiger Konfiguration aktivieren. Vor einem erneuten Lauf dieselbe Installation und denselben Daemon verwenden.
 
+## Repository-Umbenennung und historische Releases
+
+Aktuelle Releases und Kandidaten verwenden das offizielle Repository
+[aza486/pixeldesk](https://github.com/aza486/pixeldesk) und dessen
+`release.yml` als Signer-Workflow. Das bereits veröffentlichte v2.9.0-Paket
+enthält die historische Signer-Identität `aza486/libredesk_custom`.
+Seine Attestation und die enthaltenen Installer-Befehle bleiben gültige
+historische Nachweise. Für v2.9.0 das unveränderte veröffentlichte Paket verwenden.
+Die Online-Prüfung mit dem alten Namen wurde nach der Umbenennung mit GitHub CLI
+2.108.0 erfolgreich geprüft. Sie hängt weiterhin von der Auflösung des alten
+Repository-Pfads durch GitHub ab. Falls diese nicht mehr funktioniert, muss die
+Installation anhalten, bis die historische Attestation unabhängig verifiziert
+werden kann. Die Prüfungen für neue Pakete verwenden ausschließlich den neuen
+Repository-Namen; es gibt keinen automatischen Rückfall auf die alte Identität.
+
+
 ## Geführte logische Migration auf ein leeres Ziel
 
 Dieser Quellstand ergänzt den Komfortaufruf:
